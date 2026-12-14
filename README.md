@@ -1,15 +1,18 @@
-# PixelDeck 2.0
+# PixelDeck 2.1
 
-Thư viện bốn game chơi đơn, chạy offline trên Windows 10/11 x64.
+Thư viện 5 game chơi đơn offline cho Windows 10/11 x64. [Puck Rush](PUCK_RUSH.md) còn hỗ trợ đấu qua mạng LAN.
 
-**[Tải PixelDeck cho Windows x64 (.zip)](https://github.com/huy15912/1000_GameOffline/releases/latest/download/PixelDeck-Windows-x64.zip)** · [Xem các bản phát hành](https://github.com/huy15912/1000_GameOffline/releases)
+**[Tải trọn bộ 5 game (.zip)](https://github.com/huy15912/1000_GameOffline/releases/latest/download/PixelDeck-Windows-x64.zip)** · [Tải riêng Puck Rush (.zip)](https://github.com/huy15912/1000_GameOffline/releases/download/v2.1.0/Puck-Rush-Windows-x64.zip) · [Xem các bản phát hành](https://github.com/huy15912/1000_GameOffline/releases)
 
 1. Tải `PixelDeck-Windows-x64.zip` rồi giải nén toàn bộ.
 2. Giữ thư mục `games` bên cạnh `PixelDeck.exe`. Mở `PixelDeck.exe`.
 3. Chọn game rồi nhấn **Chơi ngay** hoặc **Enter**. Khi thoát game, thư viện hiện lại.
 
+Nếu chỉ tải Puck Rush, giải nén rồi chạy `Puck Rush.exe`. Để đấu LAN, cả hai máy cần dùng cùng phiên bản game và cùng mạng nội bộ.
+
 | Game | Cách chơi |
 | --- | --- |
+| [Puck Rush](PUCK_RUSH.md) | Air hockey với 6 bot có tùy chọn thích nghi hoặc phòng LAN. Đổi bàn sau mỗi 3 lần ghi bàn của hai bên. |
 | [Skybound](#skybound) | Căn góc phóng máy bay giấy, đón gió và nhặt vàng để bay xa. |
 | [Gemvale](#gemvale) | Ghép vật phẩm, phá băng và hoàn thành 18 màn chơi. |
 | [Neon Bubble Pop](#neon-bubble-pop-111) | Ngắm bắn, nối màu và thả rơi các cụm bóng. |
@@ -22,9 +25,12 @@ Nút **Code → Download ZIP** tải mã nguồn. Nếu muốn tự biên dịch
 .\build-bubble.ps1
 .\build-gemvale.ps1
 .\build-skybound.ps1
+.\build-rush.ps1
 ```
 
 Mã nguồn PixelDeck dùng [giấy phép MIT](LICENSE). Hình vật phẩm, khối và cây trong Gemvale thuộc [Faithful 32x](https://faithfulpack.net/) và có [giấy phép riêng](games/Gemvale/LICENSE.txt). Đây là dự án độc lập, phát hành miễn phí.
+
+Chạy `.\build-rush.ps1 -Test` để kiểm thử Puck Rush và mạng loopback trước khi cài vào `games\Puck Rush`. Thêm `-Stage` để chỉ xuất EXE vào `build`. Game dùng Winsock, IP Helper và BCrypt của Windows.
 
 ## Thêm game
 

@@ -1,4 +1,5 @@
 #include "native.hpp"
+#include "banners.hpp"
 #include <shellapi.h>
 #include <commdlg.h>
 #include <commctrl.h>
@@ -7,6 +8,7 @@
 #include <set>
 
 namespace {
+using deck::Theme;
 constexpr Color white=0xf6f5ff, muted=0xaaaec5, lilac=0xb299ff;
 constexpr int allTab=1, favTab=2, folders=3, audio=4, screen=5, launch=6, like=7, addGame=8, unlink=9, tileBase=100;
 const fs::path library = appFolder()/L"games";
@@ -36,16 +38,16 @@ wstring keyFor(wstring path) {
 
 struct Game {
     fs::path file, cover;
+    Theme theme=Theme::Custom;
     wstring name, id, query;
     bool linked=false, liked=false, tried=false;
     ComPtr<ID2D1Bitmap> image;
 };
 
-class Launcher final : public Window {
+class Launcher final : public deck::BannerCanvas {
     Preferences prefs{L"Library"};
     Preferences favorites{L"Favorites"};
     fs::path links=dataFolder()/L"games.ini";
-    ComPtr<IWICImagingFactory> images;
     vector<Game> games;
     vector<int> visible;
     vector<std::pair<int,Rect>> actions;
@@ -57,6 +59,36 @@ class Launcher final : public Window {
     HBRUSH inputBackground=CreateSolidBrush(RGB(22,24,38));
     HANDLE child=nullptr;
     wstring selectedId;
+    int previous=-1;
+    Clock::time_point started=Clock::now(),changed{};
+    bool motion=false,active=false;
+    UINT timerDelay=0;
+    ComPtr<ID2D1Layer> transition;
+
+    void updateTimer() {
+        bool animate=motion && active && !child && current>=0 && hwnd && !IsIconic(hwnd);
+        UINT delay=0;
+        if (animate && previous>=0) delay=16;
+        else if (animate && games[current].theme!=Theme::Custom) delay=33;
+        if (timerDelay==delay) return;
+        if (timerDelay) KillTimer(hwnd,1);
+        timerDelay=delay && SetTimer(hwnd,1,delay,nullptr) ? delay : 0;
+    }
+    void readMotion() {
+        BOOL enabled=TRUE;
+        SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&enabled,0);
+        motion=enabled;
+        if (!motion) previous=-1;
+        updateTimer();
+        repaint();
+    }
+    void selectGame(int index) {
+        if (index==current) return;
+        previous=motion && active && index>=0 ? current : -1;
+        changed=Clock::now();
+        current=index;
+        updateTimer();
+    }
 
     void report(const wstring& message) {
         MessageBoxW(hwnd,message.c_str(),L"PixelDeck",MB_OK|MB_ICONINFORMATION);
@@ -75,6 +107,7 @@ class Launcher final : public Window {
         Game g;
         g.file=path;
         g.name=title.empty() ? path.stem().wstring() : title;
+        if (!linked && path.parent_path()!=library) g.theme=deck::themeFor(g.name);
         g.query=normalized(g.name);
         g.linked=linked;
         g.id=keyFor(linked ? path.native() : path.lexically_relative(library).native());
@@ -93,6 +126,7 @@ class Launcher final : public Window {
         games.push_back(std::move(g));
     }
     void scan() {
+        previous=current=-1;
         games.clear();
         std::error_code ec;
         fs::create_directories(library,ec);
@@ -133,13 +167,14 @@ class Launcher final : public Window {
         if (search) GetWindowTextW(search,input,std::size(input));
         auto query=normalized(input);
         visible.clear();
-        current=-1;
+        int match=-1;
         for (int i=0;i<int(games.size());++i) {
             if ((onlyLiked && !games[i].liked) || games[i].query.find(query)==wstring::npos) continue;
-            if (games[i].id==selectedId) current=i;
+            if (games[i].id==selectedId) match=i;
             visible.push_back(i);
         }
-        if (current<0 && !visible.empty()) current=visible.front();
+        selectGame(match<0 && !visible.empty()?visible.front():match);
+        updateTimer();
         actions.clear();
         scroll=0;
         repaint();
@@ -214,7 +249,7 @@ class Launcher final : public Window {
             int index=id-tileBase;
             if (index>=int(games.size())) return;
             if (current==index) return play();
-            current=index;
+            selectGame(index);
             selectedId=games[index].id;
             scroll=0;
         } else if (id==allTab || id==favTab) {
@@ -245,12 +280,15 @@ class Launcher final : public Window {
         repaint();
     }
     void discardImages() override {
+        BannerCanvas::discardImages();
+        transition.Reset();
         for (auto& game:games) {
             game.image.Reset();
             game.tried=false;
         }
     }
-    void artwork(Game& g,Rect rect,bool thumbnail) {
+    void artwork(Game& g,Rect rect,bool thumbnail,float time=-1) {
+        if (scene(g.theme,rect,thumbnail,time)) return;
         if (!g.tried && images && !g.cover.empty()) {
             g.tried=true;
             ComPtr<IWICBitmapDecoder> decoder;
@@ -268,14 +306,30 @@ class Launcher final : public Window {
             float factor=std::max((rect.right-rect.left)/image.width,(rect.bottom-rect.top)/image.height);
             float w=(rect.right-rect.left)/factor, h=(rect.bottom-rect.top)/factor;
             Rect src=box((image.width-w)*(thumbnail?.91f:.54f),(image.height-h)*.28f,w,h);
-            target->DrawBitmap(g.image.Get(),rect,1,D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,src);
+            if (g.theme==Theme::Neon && !thumbnail && h<image.height*.73f) {
+                // Giữ cả thanh đỡ và gạch trong khung siêu rộng.
+                float sh=image.height*.73f,sw=image.width*.58f;
+                float sy=(image.height-sh)*.28f,sx=image.width-sw;
+                float split=wideBackdrop(g.image.Get(),rect,box(0,sy,image.width,sh),sx);
+                target->DrawBitmap(g.image.Get(),{split,rect.top,rect.right,rect.bottom},1,
+                    D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,box(sx,sy,sw,sh));
+            } else target->DrawBitmap(g.image.Get(),rect,1,D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,src);
+            if (g.theme==Theme::Neon && !thumbnail && time>=0) {
+                for (int i=0;i<18;++i) {
+                    float a=.5f+.5f*std::sin(time*2+i*1.8f);
+                    Point p{rect.left+(.39f+.57f*(i*47%101)/100)*(rect.right-rect.left),
+                            rect.top+(.05f+.83f*(i*67%103)/102)*(rect.bottom-rect.top)};
+                    circle(p,1.1f+a,0xe4faff,a*.76f);
+                }
+            }
         } else {
             gradient(rect,0x20173f,0x584497,14,true);
             auto p=middle(rect);
             if (!thumbnail) p.x+=(rect.right-rect.left)*.21f;
             icon(box(p.x-100,p.y-80,200,160),0xe7fc,thumbnail?52:110,0xc2aaff);
         }
-        float radius=thumbnail ? 14:22;
+    }
+    void frameArt(Rect rect,float radius) {
         border(inset(rect,-radius/2),0x0c0d16,radius*1.5f,radius+1);
         border(inset(rect,1),0xbeb0ff,radius,1,.24f);
     }
@@ -302,6 +356,59 @@ class Launcher final : public Window {
             }
         }
         target->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    }
+    void caption(const Game& game,Rect hero,float shift=0) {
+        float w=hero.right-hero.left,h=hero.bottom-hero.top,x=hero.left+w*.055f+shift;
+        if (game.theme==Theme::Neon) {
+            title(x,hero.top+h*.135f,std::min(w*.0085f,h*.022f));
+        } else if (game.theme!=Theme::Custom) {
+            logo(game.theme,x,hero.top,w,h);
+        } else {
+            text(box(x,hero.top+h*.135f,w*.43f,h*.35f),game.name,int(clamp(w*.042f,26.f,55.f)),white,800,left);
+        }
+        auto info=deck::details(game.theme);
+        float y=hero.top+h*.565f;
+        icon(box(x,y,23,27),0xe7fc,19,info.accent);
+        text(box(x+32,y,155,27),info.genre,15,white,600,left);
+        if (info.players) {
+            float offset=game.theme==Theme::Rush || game.theme==Theme::Sky ? 122.f :
+                         game.theme==Theme::Bubble ? 115.f : 99.f;
+            circle({x+offset,y+14},2,muted);
+            icon(box(x+offset+13,y,24,27),game.theme==Theme::Rush?0xe716:0xe77b,16,info.accent);
+            text(box(x+offset+43,y,140,27),info.players,15,white,500,left);
+        }
+    }
+    void drawBanner(Rect hero) {
+        auto now=Clock::now();
+        float t=motion?std::chrono::duration<float>(now-started).count():-1.f;
+        float f=clamp(std::chrono::duration<float>(now-changed).count()/.24f,0.f,1.f);
+        target->PushAxisAlignedClip(hero,D2D1_ANTIALIAS_MODE_ALIASED);
+        if (previous>=0 && f<1 && !transition) target->CreateLayer(nullptr,&transition);
+        auto background=[&](Game& g) {
+            artwork(g,hero,false,t);
+            scrim(hero,g.theme);
+        };
+        if (previous>=0 && f<1 && transition) {
+            background(games[previous]);
+            auto params=D2D1::LayerParameters(hero);
+            params.opacity=f*f*(3-2*f);
+            target->PushLayer(params,transition.Get());
+            background(games[current]);
+            target->PopLayer();
+            // Tranh hòa vào nhau, chữ cũ phải biến mất trước khi hiện chữ mới.
+            float u=std::abs(2*f-1);
+            params.opacity=u*(2-u);
+            target->PushLayer(params,transition.Get());
+            caption(games[f<.5f?previous:current],hero,(f<.5f?-12:12)*(1-params.opacity));
+            target->PopLayer();
+        } else {
+            previous=-1;
+            updateTimer();
+            background(games[current]);
+            caption(games[current],hero);
+        }
+        target->PopAxisAlignedClip();
+        frameArt(hero,22);
     }
     int hit() const {
         for (const auto& [id,r]:actions) if (inside(r,pointer)) return id;
@@ -368,7 +475,7 @@ class Launcher final : public Window {
         line({fx,mid-3},{fx,mid-8},folderColor,1.55f);
         line({fx-.6f,mid-8},{fx+7,mid-8},folderColor,1.55f);
         line({fx+6.5f,mid-8},{fx+10,mid-5},folderColor,1.55f);
-        if (current>=0 && games[current].name==L"Neon Breaker")
+        if (current>=0 && games[current].theme==Theme::Neon)
             button(audio,box(width-marginX-91,mid-21,42,42),mutedGames?0xe74f:0xe767,mutedGames);
         button(screen,box(width-marginX-42,mid-21,42,42),fullscreen?0xe73f:0xe740);
 
@@ -376,24 +483,8 @@ class Launcher final : public Window {
         Rect hero=box(marginX,y,areaWidth,h);
         if (current>=0) {
             Game& game=games[current];
-            artwork(game,hero,false);
+            drawBanner(hero);
             float x=marginX+areaWidth*.055f;
-            bool neon=game.name==L"Neon Breaker";
-            float unit=std::min(areaWidth*.0085f,h*.022f);
-            float titleY=y+h*.135f;
-            if (neon) title(x,titleY,unit);
-            else {
-                fill(box(marginX+1,y+1,areaWidth*.51f,h-2),0x0c0c20,20,.73f);
-                text(box(x,titleY,areaWidth*.43f,h*.35f),game.name,int(clamp(areaWidth*.042f,26.f,55.f)),white,800,left);
-            }
-            float meta=y+h*.565f;
-            icon(box(x,meta,23,27),0xe7fc,19,lilac);
-            text(box(x+32,meta,195,27),neon?L"Arcade":L"Game Windows",15,white,600,left);
-            if (neon) {
-                circle({x+99,meta+14},2,muted);
-                icon(box(x+112,meta,24,27),0xe77b,16,lilac);
-                text(box(x+142,meta,132,27),L"1 người chơi",15,white,500,left);
-            }
             float buttonH=clamp(h*.15f,41.f,55.f);
             float playY=y+h*.73f;
             Rect playRect=box(x,playY,164,buttonH);
@@ -454,6 +545,7 @@ class Launcher final : public Window {
                 actions.emplace_back(id,area);
                 Game& game=games[index];
                 artwork(game,tile,true);
+                frameArt(tile,14);
                 if (index==current || hover==id) border(inset(tile,-3),index==current?lilac:white,17,2);
                 text(box(tileX,tile.bottom+8,w-25,27),game.name,16,white,600,left);
                 if (game.liked) icon(box(tile.right-20,tile.bottom+8,20,27),0xeb52,15,0xff7eae);
@@ -480,7 +572,20 @@ class Launcher final : public Window {
             return 0;
         }
         case WM_ACTIVATE:
-            if (LOWORD(wp)!=WA_INACTIVE && !child && search) scan();
+            active=LOWORD(wp)!=WA_INACTIVE;
+            if (active && !child && search) scan();
+            if (!active) previous=-1;
+            updateTimer();
+            repaint();
+            break;
+        case WM_SIZE:
+            updateTimer();
+            break;
+        case WM_SETTINGCHANGE:
+            readMotion();
+            break;
+        case WM_TIMER:
+            if (wp==1 && timerDelay) repaint();
             break;
         case WM_COMMAND:
             if (reinterpret_cast<HWND>(lp)==search && HIWORD(wp)==EN_CHANGE) filter();
@@ -530,6 +635,7 @@ public:
         mutedGames=prefs.read(L"MuteNeon")!=0;
         scan();
         if (!open(L"PixelDeckNative",L"PixelDeck",1240,870,770,565,mode)) return 1;
+        readMotion();
         DragAcceptFiles(hwnd,TRUE);
         search=CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|ES_AUTOHSCROLL,0,0,0,0,hwnd,nullptr,GetModuleHandleW(nullptr),nullptr);
         SendMessageW(search,EM_SETLIMITTEXT,254,0);

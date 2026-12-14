@@ -177,6 +177,7 @@ class Window {
         repaint();
     }
 protected:
+    IDWriteFactory* typeFactory() const { return textFactory.Get(); }
     ID2D1RenderTarget* target=nullptr;
     Point pointer{-1,-1};
     float width=0,height=0,scale=1;

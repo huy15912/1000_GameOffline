@@ -4,11 +4,13 @@
 !/games/Neon Breaker/
 !/games/Neon Bubble Pop/
 !/games/Skybound/
+!/games/Puck Rush/
 !/games/Gemvale/
 /games/*/*
 !/games/Neon Breaker/cover.png
 !/games/Neon Bubble Pop/Neon Bubble Pop.png
 !/games/Skybound/Skybound.png
+!/games/Puck Rush/Puck Rush.png
 !/games/Gemvale/Gemvale.png
 !/games/Gemvale/LICENSE.txt
 *.exe

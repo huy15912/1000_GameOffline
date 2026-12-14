@@ -1,8 +1,10 @@
 1 ICON "src/pixeldeck.ico"
 1 24 "src/pixeldeck.manifest"
+101 RCDATA "src/banners/rush-gemvale.png"
+102 RCDATA "src/banners/bubble-skybound.png"
 1 VERSIONINFO
-FILEVERSION 2,0,0,0
-PRODUCTVERSION 2,0,0,0
+FILEVERSION 2,1,0,0
+PRODUCTVERSION 2,1,0,0
 FILEOS 0x40004
 FILETYPE 1
 BEGIN
@@ -12,7 +14,7 @@ BEGIN
         BEGIN
             VALUE "FileDescription", "PixelDeck"
             VALUE "ProductName", "PixelDeck"
-            VALUE "FileVersion", "2.0"
+            VALUE "FileVersion", "2.1.0"
         END
     END
     BLOCK "VarFileInfo"
