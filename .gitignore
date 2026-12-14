@@ -1,0 +1,25 @@
+/build/
+/PixelDeck.exe
+/games/*
+!/games/Neon Breaker/
+!/games/Neon Bubble Pop/
+!/games/Skybound/
+!/games/Gemvale/
+/games/*/*
+!/games/Neon Breaker/cover.png
+!/games/Neon Bubble Pop/Neon Bubble Pop.png
+!/games/Skybound/Skybound.png
+!/games/Gemvale/Gemvale.png
+!/games/Gemvale/LICENSE.txt
+*.exe
+*.obj
+*.o
+*.pdb
+*.zip
+*.ini
+*.log
+.env*
+.vs/
+.vscode/
+Thumbs.db
+Desktop.ini
