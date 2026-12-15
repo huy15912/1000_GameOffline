@@ -4,6 +4,54 @@
 namespace rush {
 constexpr Color iceBlue=0x69e3ff;
 constexpr Color ember=0xff9958,bolt=0x4af5db;
+// Dùng cùng tọa độ bàn cho lớp băng, vợt và đĩa để góc nhìn khách luôn khớp.
+inline void frostField(Art& a,float home,float mid,float top,float bottom,float seconds,float t,bool still){
+    const float span=mid-home,height=bottom-top,scale=std::abs(span)/500;
+    auto at=[&](float x,float y){return V{home+span*x,top+height*y};};
+    auto point=[&](float x,float y){return a.proj(at(x,y));};
+    const float fade=still?1.f:clamp(seconds*3,.28f,1.f);
+    const float age=life[Frost]-seconds;
+    const Color snow=0xdbfbff;
+    a.shape({point(0,0),point(1,0),point(1,1),point(0,1)},0x389eda,.30f*fade);
+    // Các mảng kính và tinh thể mọc dọc hai mép, để trống vùng đánh chính.
+    for(int j=0;j<7;++j){
+        float x=j/7.f,b=(j+1)/7.f,m=x+.04f+.012f*((j*3)%7);
+        float y=.26f+.083f*((j*5)%7);
+        a.shape({point(x,0),point(b,0),point(m,y)},iceBlue,(.055f+.02f*(j%4))*fade);
+        a.shape({point(x,1),point(b,1),point(m,y)},0x9cf5ff,(.038f+.015f*(j%3))*fade);
+    }
+    for(int side:{0,1}){
+        float y=float(side),sign=side?-1.f:1.f;
+        a.bar(at(0,y),at(1,y),iceBlue,7*scale,.55f*fade);
+        for(int j=0;j<17;++j){
+            float x=j/17.f,w=1.f/17,k=float((j*13+side*7)%17)/17;
+            float h=(.029f+.076f*k*k)*sign;
+            Point tip=point(x+w*(.27f+.53f*k),y+h);
+            a.shape({point(x,y),point(x+w,y),tip},iceBlue,.55f*fade);
+            a.shape({point(x,y),point(x+w*.44f,y),tip},snow,(.54f+.21f*k)*fade);
+        }
+    }
+    a.bar(at(1,0),at(1,1),iceBlue,12*scale,.18f*fade);
+    a.bar(at(1,0),at(1,1),snow,2*scale,.88f*fade);
+    if(!still && age>=0 && age<.38f){
+        float u=1-(1-age/.38f)*(1-age/.38f);
+        a.bar(at(u,0),at(u,1),iceBlue,28*scale,.4f*(1-u));
+    }
+    for(int k=0;k<32;++k){
+        float u=.04f+.91f*((k*73+13)%101)/101.f;
+        float v=std::fmod(k*.618f+t*(.03f+.008f*(k%5)),1.f);
+        V p=at(u+.018f*std::sin(t+k),v);
+        float alpha=fade*(.5f+.24f*std::sin(t*2+k))*std::min(1.f,8*std::min(v,1-v));
+        if(k%8==0){
+            for(int n=0;n<6;++n){
+                float angle=n*pi/3+t*.21f;
+                V d=V{std::cos(angle),std::sin(angle)}*(10*scale),q{-d.y,d.x};
+                a.bar(p,p+d,snow,1.5f*scale,alpha);
+                for(float s:{-1.f,1.f})a.bar(p+d*.5f,p+d*.73f+q*(s*.24f),snow,scale,alpha);
+            }
+        }else a.disc(p,(1.4f+k%3*.65f)*scale,snow,alpha);
+    }
+}
 inline void flames(Art& a,V p,float t,bool reduced){
     Point at=a.proj(p);
     a.glow(at,69,ember,.61f,a.tilt);
@@ -53,18 +101,18 @@ struct SkillCard{
     const wchar_t* detail[3];
 };
 constexpr SkillCard skills[skillCount]={
-    {0xff9060,L"Tấn công",L"Nhân 1,8 lần lực cú đánh kế tiếp trong 6 giây.",
-        {L"Đánh trúng đĩa trong 6 giây để dùng lực tăng thêm.",L"Cú đánh tiêu hiệu ứng ngay khi chạm đĩa.",L"Có thể tăng lực một cú đánh vào đĩa đang đóng băng."}},
+    {0xff9060,L"Tấn công",L"Cú kế tiếp mạnh gấp 1,8 lần, vượt trần trong 1 giây.",
+        {L"Đánh trong 6 giây sau khi bật để dùng Power Shot.",L"Đĩa bỏ giới hạn tốc độ trong 1 giây bay đầu tiên.",L"Sau đó trần là 1.740, hoặc 2.400 nếu còn Overdrive."}},
     {0x66aeff,L"Phòng thủ",L"Chắn khung thành của bạn trong 2 giây.",
         {L"Đĩa chạm cửa gôn của bạn sẽ bật ngược ra sân.",L"Lá chắn áp dụng cho tất cả đĩa trong 2 giây.",L"Bật ngay trước khi đĩa lọt qua vợt."}},
-    {0xff78a6,L"Điều hướng",L"Bắt đĩa gần vợt. Rê để ngắm, bấm lại để phóng.",
-        {L"Bắt đĩa trong bán kính 145 trên nửa sân nhà.",L"Rê vợt lên hoặc xuống để chỉnh hướng mũi tên.",L"Bấm lại miễn phí hoặc chờ 1 giây để phóng với tốc cũ."}},
+    {0xff78a6,L"Điều hướng",L"Bật sẵn. Đĩa vào sân nhà mới tính 4 giây hút.",
+        {L"Bật được từ lúc đếm ngược. Bán kính hút 145.",L"Bắt xong, rê để ngắm rồi bấm lại để phóng.",L"Lực giảm từ 160% đến 80%. Sau 5 giây tự phóng."}},
     {0xba94ff,L"Điều hướng",L"Bấm để tích tối đa 4 giây. Đánh để sút cong.",
         {L"Tích càng lâu càng cong, đủ 4 giây giữ mức tối đa 55°.",L"Đánh ở nửa trên để cong xuống, nửa dưới để cong lên.",L"Xem đường bay 0,3 giây. Địch chỉ thấy đoạn đầu."}},
     {0xe98aff,L"Đánh lạc hướng",L"Tách hai bóng ảo bay riêng, đánh lừa cả bot.",
         {L"Bấm sau khi sút. Cả ba đĩa đều hiện trên minimap.",L"Chỉ bạn thấy viền tím của đĩa thật. Bóng ảo nảy tường,",L"tan khi chạm vợt, vào gôn hoặc sau 3 giây."}},
-    {0x87bfff,L"Phòng thủ",L"Giảm ngay 75% tốc đĩa lao tới trong tối đa 2 giây.",
-        {L"Bấm khi đĩa đang lao về phía bạn để hãm còn 25%.",L"Đỡ bằng vợt để trả đĩa với tốc gốc.",L"Hết 2 giây, đĩa tự trở lại nhịp thường."}},
+    {0x87bfff,L"Phòng thủ",L"Phủ băng sân nhà tối đa 10 giây. Cạn nộ là tan.",
+        {L"Mỗi giây mất 5 nộ. Băng tan thì chờ 2 giây để bật lại.",L"Trong sân nhà, mọi đĩa bay tối đa 1.000 px/s.",L"Ra khỏi vùng, đĩa lấy lại tốc gốc và thêm tối đa 10%."}},
     {0xffcf54,L"Tăng tốc",L"Đĩa gần nhất tăng tốc 75% trong 0,25 giây.",
         {L"Đĩa tăng tốc ngay theo hướng đang bay.",L"Sau 0,25 giây, đĩa trở lại nhịp bình thường.",L"Nếu đang bị đóng băng, Dash chờ đến khi băng tan."}},
     {ember,L"Cuồng nộ",L"Tăng lực 4 giây và cứu một lần phản lưới.",
@@ -100,7 +148,7 @@ inline void iceDisc(Art& a,V v,float r,float fraction,V force){
         a.stroke(arc(angle),arc(angle+.147f),i<36*fraction?iceBlue:0x384e70,3);
     }
     if(force.len()>1){
-        V dir=force.unit();
+        V dir=a.view.direction(force.unit());
         float k=size*1.85f,l=k+17+50*std::min(1.f,force.len()/maxSpeed);
         skillArrow(a,{p.x+k*dir.x,p.y+k*dir.y},{p.x+l*dir.x,p.y+l*dir.y},white);
     }
@@ -190,8 +238,7 @@ inline void skillIcon(Art& a,int id,Point p,float t){
     }
 }
 
-inline void chargeArc(Art& a,V p,float radius,float fraction){
-    Color tint=skills[CurveShot].color;
+inline void chargeArc(Art& a,V p,float radius,float fraction,Color tint=skills[CurveShot].color){
     a.loop(p,radius,base,7,.8f);
     a.loop(p,radius,tint,2,.45f);
     constexpr int segments=40;
@@ -237,11 +284,11 @@ inline float demo(Art& a,int id,Point center,float time,bool still){
     auto path=[=](float f){
         float x=-140+385*f,y=0;
         switch(id){
-        case 0:x=-124+374*clamp((f-.28f)*1.65f,0.f,1.f);break;
+        case 0:x=-124+294*clamp((f-.28f)*duration,0.f,1.f)+80*clamp((f-.28f-1/duration)*4,0.f,1.f);break;
         case 1:x=208-445*(1-std::abs(2*f-1));break;
         case Magnet:{
-            float held=clamp((f-.30f)/.36f,0.f,1.f),out=clamp((f-.66f)/.34f,0.f,1.f);
-            x=212-363*std::min(f/.30f,1.f)+397*out;y=24*held+48*out;break;
+            float held=clamp((f-.30f)/.36f,0.f,1.f),out=clamp((f-.66f)/.25f,0.f,1.f);
+            x=212-329*std::min(f/.26f,1.f)-34*clamp((f-.26f)/.04f,0.f,1.f)+397*out;y=24*held+48*out;break;
         }
         case CurveShot:{
             float q=clamp((f-.60f)/.4f,0.f,1.f);
@@ -249,7 +296,8 @@ inline float demo(Art& a,int id,Point center,float time,bool still){
             y=54-124*q*q;break;
         }
         case Frost:
-            x=224-840*std::min(f,.35f)-210*clamp(f-.35f,0.f,.38f)+840*std::max(0.f,f-.73f);break;
+            x=224-1120*std::min(f,.2f)-150*clamp((f-.2f)/.3f,0.f,1.f)
+                +150*clamp((f-.5f)/.3f,0.f,1.f)+1232*std::max(0.f,f-.8f);break;
         case Dash:x=-138+144*f+225*clamp((f-.43f)/(.25f/duration),0.f,1.f);break;
         case Overdrive:
             x=-67-167*clamp(f/.44f,0.f,1.f)+481*clamp((f-.44f)/.52f,0.f,1.f);
@@ -267,6 +315,7 @@ inline float demo(Art& a,int id,Point center,float time,bool still){
         return at(x,y);
     };
     V v=path(u);
+    if(id==Frost)frostField(a,226,500,M-98,M+98,life[Frost]-t,t,still);
     for(int k=1;k<=12;++k){
         float q=std::max(0.f,u-k*.012f);
         a.bar(path(q),path(std::min(u,q+.013f)),c,17-k,(13-k)*.045f);
@@ -280,6 +329,7 @@ inline float demo(Art& a,int id,Point center,float time,bool still){
     }
     if(id==Magnet){
         padY=24*clamp((u-.30f)/.36f,0.f,1.f);
+        if(u<.30f){a.disc(at(padX,0),90,c,.10f);a.loop(at(padX,0),90,c,2);}
         if(u>=.30f && u<.66f){
             a.loop(v,25,c,3);
             skillArrow(a,a.proj(v),a.proj(v+V{113,14}),c,3);
@@ -300,7 +350,13 @@ inline float demo(Art& a,int id,Point center,float time,bool still){
         for(int s:{-1,1})a.puck(v+V{-.19f*d,s*(79-std::abs(79-d))},19,lime);
         a.loop(v,27,c,3);
     }
-    if(id==Frost && u>.35f && u<.73f)skillIcon(a,Frost,{center.x+45,center.y-51},t);
+    if(id==Frost){
+        skillIcon(a,Frost,{center.x-71,center.y-51},t);
+    }
+    if(id==PowerShot){
+        if(u<.28f)chargeArc(a,at(padX,padY),51,1-u*duration/life[PowerShot],c);
+        else if((u-.28f)*duration<1)chargeArc(a,v,31,1-(u-.28f)*duration,c);
+    }
     if(id==Overdrive){
         padX=-105;padY=65;
         flames(a,at(padX,padY),t,still);
@@ -324,7 +380,7 @@ inline float demo(Art& a,int id,Point center,float time,bool still){
     }else{
         if(id==IceLock && !still)shatter(a,a.proj(at(-12,0)),t-3.5f);
         bool burst=id==Dash && t>=.43f*duration && t<.43f*duration+.25f;
-        a.puck(v,19,id==Frost && u>.35f && u<.73f?iceBlue:burst?skills[Dash].color:lime);
+        a.puck(v,19,id==Frost && v.x<500?iceBlue:burst?skills[Dash].color:lime);
     }
     return u;
 }

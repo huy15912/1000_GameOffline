@@ -1,7 +1,29 @@
+#include "../src/rush/art.hpp"
 #include "../src/rush/lan.hpp"
 #include <cassert>
 #include <iostream>
 using namespace rush;
+void localCourt(){
+    Art host,guest;
+    for(float intro:{0.f,.5f,1.f}){
+        for(Art* camera:{&host,&guest})
+            camera->camera(680,384,1.06f-.1f*intro,.92f-.18f*intro,-intro*.09f,.000185f,{camera==&guest});
+        assert(guest.view.side(1)==0 && guest.view.side(0)==1 && host.view.side(0)==0);
+        for(float x:{37.f,122.f,346.f,463.f,500.f})for(float y:{37.f,213.f,M,473.f}){
+            V local{x,y},world{W-x,y};
+            auto mouse=host.proj(local),shown=guest.proj(world);
+            assert(std::abs(mouse.x-shown.x)<.001f && std::abs(mouse.y-shown.y)<.001f);
+            assert((guest.unproj(mouse)-world).len()<.001f);
+            assert((host.unproj(mouse)-local).len()<.001f);
+        }
+    }
+    auto force=guest.view.direction({-900,-100});
+    assert(force.x==900 && force.y==-100);
+    // Rời phòng về menu hay chơi Single thì camera phải trở lại mặc định.
+    guest.camera(680,384,1,.9f,0,0);
+    assert(!guest.view.mirrored && guest.proj({878,M}).x>680);
+    std::cout<<"Local left court and pointer round-trip PASS"<<std::endl;
+}
 void delayedFrames(){
     Packet p{};p.kind=Input;
     assert(p.bytes()<200);
@@ -44,7 +66,86 @@ void delayedFrames(){
     p.state.phase=Goal;motion.accept(p,1060);
     assert(motion.pending.empty() && !motion.live && !motion.draw(p.state,1064).side[1].blink);
 }
+static void draftRules(){
+    std::mt19937 rng(17);
+    for(int bot=0;bot<botCount;++bot){
+        int previous=-1;
+        for(int game=0;game<200;++game){
+            Snapshot s;s.banPick=1;s.startDraft(game%2);
+            auto& d=s.draft;
+            for(int j=0;j<8;++j){
+                int actor=(game%2)^(j%4==1 || j%4==2);
+                int id=d.choose(rng,actor?bot:-1,previous);
+                assert(d.valid() && d.actor(j)==actor && d.ban(j)==(j%2==0));
+                assert(!s.select(1-actor,j,id) && !s.select(actor,j+1,id));
+                assert(!s.select(actor,j,skillCount) && !s.select(actor,j,-1));
+                if(j)assert(!s.select(actor,j,d.log[0]));
+                assert(s.select(actor,j,id) && !s.select(actor,j,id));
+            }
+            assert(d.complete() && valid(s) && !s.select(0,8,0));
+            Snapshot invalid=s;invalid.gear[0].skill[0]=d.log[0];assert(!valid(invalid));
+            for(int i:{0,1})for(int k:{0,1})assert(d.find(s.gear[i].skill[k])==(i==d.first?3:1)+4*k);
+            int picked=(1<<s.gear[1].skill[0])|(1<<s.gear[1].skill[1]);
+            assert(picked!=previous);previous=picked;
+            Match m;s.cfg.bot=bot;m.begin(s.cfg,s.gear[0],s.gear[1],true,true,true);
+            for(int k:{0,1})assert(m.gear[1].skill[k]==s.gear[1].skill[k]);
+            d.log[7]=d.log[0];assert(!valid(s));
+        }
+    }
+    std::cout<<"Draft 1600 games: 4 bans, 4 picks, both openers, all bots PASS"<<std::endl;
+}
+static void fairDraftLan(){
+    BuildId same=localBuild(),other=same,version=same;
+    assert(same.available());other.digest[31]^=1;version.version++;
+    assert(same.display()==other.display() && !same.sameBuild(other) && !same.sameBuild(version));
+    Lan host,guest,viewer(other),differentVersion(version);
+    Match h,g,v,b;
+    host.loop=guest.loop=viewer.loop=differentVersion.loop=true;
+    auto run=[&](int ms){
+        auto stop=GetTickCount64()+ms;
+        while(GetTickCount64()<stop){
+            host.poll(h);guest.poll(g);viewer.poll(v);differentVersion.poll(b);
+            host.transmit(h);guest.transmit(g);viewer.transmit(v);differentVersion.transmit(b);Sleep(3);
+        }
+    };
+    assert(host.host({},{{Flash,Dash}},L"A",L"Room",L"123",true,true));
+    assert(guest.browse() && viewer.browse() && differentVersion.browse());run(260);
+    assert(!guest.rooms.empty() && !viewer.rooms.empty() && !differentVersion.rooms.empty());
+    auto room=guest.rooms.front();
+    assert(room.info.state.fair && room.info.state.banPick && room.info.build.sameBuild(same));
+    viewer.join(room,{},L"C",L"123",false);differentVersion.join(room,{},L"D",L"123",false);run(240);
+    assert(viewer.mode==Lan::Browse && differentVersion.mode==Lan::Browse && !host.snap.occupied);
+    assert(viewer.note.find(L"Fair Play")!=std::wstring::npos);
+    viewer.join(room,{},L"C",L"123",true);guest.join(room,{},L"B",L"123",false);run(260);
+    assert(viewer.mode==Lan::Guest && viewer.mismatch() && !guest.mismatch() && host.snap.watch==1);
+    auto& s=host.snap;
+    s.startDraft(0);run(140);
+    for(int j=0;j<8;++j){
+        int side=s.draft.actor(j);
+        if(side)guest.choice=j;
+        else assert(s.select(0,j,j));
+        viewer.choice=9;
+        run(155);
+        assert(s.draft.turn==j+1 && guest.snap.draft.turn==j+1 && viewer.snap.draft.turn==j+1);
+        assert(s.draft.log[j]==j && guest.choice==-1);
+    }
+    guest.swap=true;guest.ready=true;guest.kit={{Flash,IceLock}};run(170);
+    assert(s.gear[1].skill[0]==5 && s.gear[1].skill[1]==1 && s.ok[1]);
+    assert(viewer.snap.gear[1].skill[0]==5 && guest.snap.gear[0].skill[1]==7);
+    guest.close();run(140);assert(!s.occupied && !s.stage && !s.draft.turn && s.gear[0].skill[0]==Flash);
+    host.close();viewer.close();differentVersion.close();
+    assert(host.host({},{{Flash,Dash}},L"A",L"Room",L"",false,false) && viewer.browse());run(250);
+    assert(!viewer.rooms.empty());viewer.join(viewer.rooms.front(),{},L"B",L"",false);run(250);
+    assert(viewer.mode==Lan::Guest && viewer.mismatch() && host.snap.occupied && viewer.snap.gear[0].skill[0]!=Flash);
+    viewer.ready=true;run(140);assert(host.snap.ok[1]);
+    viewer.ready=false;viewer.kit={{Frost,Overdrive}};run(160);
+    assert(!host.snap.ok[1] && host.snap.gear[1].skill[0]==Frost);
+    std::cout<<"Fair Play: full hash, version, observer, warning, lobby, 8 LAN turns and swap PASS"<<std::endl;
+}
 int main(){
+    draftRules();
+    fairDraftLan();
+    localCourt();
     delayedFrames();
     Lan a,b,c;Match h,p,q;a.loop=b.loop=c.loop=true;
     assert(a.host({1,0,2,1,0,1}, {},L"One",L"Room",L"4567") && b.browse() && c.browse());
@@ -62,11 +163,21 @@ int main(){
     assert(b.mode==Lan::Guest && c.mode==Lan::Guest && a.snap.occupied && a.snap.watch==1);
     assert(b.snap.cfg.tempo==1 && c.snap.cfg.tempo==1);
     Snapshot invalid=b.snap;invalid.cfg.tempo=2;assert(!valid(invalid));
+    invalid=b.snap;invalid.gear[1].passive=passiveCount;assert(!valid(invalid));
+    invalid=b.snap;invalid.f.side[1].passive=Payback;invalid.f.side[1].pay=1;
+    invalid.f.side[1].charge=200;invalid.f.puck[0].frostLimit=2000;assert(valid(invalid));
+    invalid.f.side[1].pay=0;assert(!valid(invalid));
+    invalid=b.snap;invalid.f.side[1].parry=72;assert(!valid(invalid));
+    invalid.f.side[1].passive=Parry;assert(valid(invalid));
     b.ready=true;run(170);assert(a.snap.ok[1]);
-    assert(a.snap.gear[1].skill[1]==IceLock && c.snap.gear[1].skill[1]==IceLock);
+    assert(a.snap.gear[1].skill[1]==IceLock && b.snap.gear[1].skill[1]==IceLock && c.snap.gear[1].skill[1]!=IceLock);
     a.snap.stage=1;h.begin(a.snap.cfg,{{Dash,1}},a.snap.gear[1],false);h.phase=Live;
-    b.target={654,213};++b.key[0];run(210);
-    assert(h.aim[1].x==654 && h.f.side[1].used==1 && c.snap.f.side[1].used==1);
+    // Cùng rê bên trái, vợt của khách trong tọa độ chủ phòng phải ở bên phải.
+    Art host,guest;
+    host.camera(680,384,1.06f,.92f,0,.000185f);
+    guest.camera(680,384,1.06f,.92f,0,.000185f,{true});
+    b.target=guest.unproj(host.proj({346,213}));++b.key[0];run(210);
+    assert((h.aim[1]-V{654,213}).len()<.001f && h.f.side[1].used==1 && c.snap.f.side[1].used==1);
     // Vợt khách quét qua đĩa đang đi về trái. Dự đoán hiển thị lẫn máy chủ đều phải dừng ở mặt phải.
     h.f.puck[0]={{749,225},{-155,0}};
     auto p0=h.f.side[1].p;
@@ -75,6 +186,8 @@ int main(){
     h.step();run(105);
     assert(b.snap.f.side[1].p.x>b.snap.f.puck[0].p.x && b.snap.f.puck[0].v.x<0);
     assert(c.snap.f.puck[0].owner==1);
+    assert(guest.proj(b.snap.f.side[1].p).x<guest.proj(b.snap.f.puck[0].p).x);
+    assert(guest.view.direction(b.snap.f.puck[0].v).x>0 && c.snap.f.puck[0].v.x<0);
     h.f.side[1].charge=100;
     ++b.key[1];run(140);
     assert(h.f.puck[0].ice==iceSteps && b.snap.f.puck[0].ice==iceSteps);
@@ -111,13 +224,15 @@ int main(){
     assert(h.aim[1].y==470 && b.snap.f.source[1]==0 && c.snap.f.ghost[2].owner==1);
     assert(!d.preview && h.f.side[1].fx[CurveShot]>0);
     h.step();assert(d.v.y==0 && h.cast(0,0));run(130);
-    assert(b.snap.f.puck[0].slow==0 && c.snap.f.puck[0].travel().len()<220);
+    assert(b.snap.f.puck[0].slow<0 && c.snap.f.puck[0].travel().len()>840);
+    d.p={360,M};d.v={-1560,0};h.step();run(100);
+    assert(b.snap.f.puck[0].slow==0 && std::abs(c.snap.f.puck[0].travel().len()-1000)<.1f);
     invalid=b.snap;invalid.f.source[1]=3;assert(!valid(invalid));
     invalid=b.snap;invalid.f.puck[0].holder=2;assert(!valid(invalid));
     d.p={235,M};assert(h.cast(0,1));run(130);
     assert(b.snap.f.held(0)==0 && c.snap.f.puck[0].travel().len()==0);
     assert(h.cast(0,1));run(130);
-    assert(b.snap.f.held(0)<0 && b.snap.f.puck[0].v.x>840);
+    assert(b.snap.f.held(0)<0 && b.snap.f.puck[0].v.x>2400 && b.snap.f.puck[0].travel().len()<=1000.1f);
     h.begin({}, {},{{CurveShot,Dash}},false);h.phase=Live;
     h.f.side[1].charge=100;
     b.target={800,350};++b.key[0];run(150);
@@ -147,6 +262,84 @@ int main(){
     assert(b.failedSlot==0 && h.f.side[1].charge==50);
     d={{501,M},{-850,0}};b.failedSlot=-1;++b.key[0];run(110);
     assert(b.failedSlot==-1 && b.snap.f.side[1].blink && c.snap.f.puck[0].v.x<0);
+    // Khách bật vòng trước khi đĩa tới, giữ đúng 2,5 giây rồi phóng cùng Power Shot.
+    a.snap.gear[1]={{Magnet,0}};
+    h.begin(a.snap.cfg,{},a.snap.gear[1],false);
+    h.f.side[1].charge=100;b.target={878,M};
+    ++b.key[0];run(120);
+    assert(b.snap.phase==Serve && c.snap.f.side[1].magnetWaiting);
+    h.phase=Live;
+    for(int k=0;k<1200;++k){d={{250,88},{350,0}};h.step();}
+    run(120);assert(b.snap.f.side[1].magnetWaiting);
+    d={{540,M},{1600,0}};
+    assert(b.snap.f.side[1].fx[Magnet]==4 && c.snap.f.held(1)<0);
+    for(int k=0;k<45 && h.f.held(1)<0;++k)h.step();
+    assert(h.f.held(1)==0);
+    float initial=d.stored.len();
+    for(int k=0;k<600;++k)h.step();
+    run(120);
+    assert(b.snap.f.held(1)==0 && std::abs(c.snap.f.side[1].fx[Magnet]-2.5f)<.01f);
+    ++b.key[1];++b.key[0];run(100);
+    assert(b.snap.f.puck[0].power==powerSteps && c.snap.f.puck[0].v.x<0);
+    assert(std::abs(b.snap.f.puck[0].v.len()-initial*1.2f*1.8f)<.1f);
+    invalid=b.snap;invalid.f.puck[0].power=powerSteps+1;assert(!valid(invalid));
+    invalid=b.snap;invalid.f.puck[0].frostBoost=2;assert(!valid(invalid));
+    invalid=b.snap;invalid.f.puck[0].frostLimit=9999;assert(!valid(invalid));
+    invalid=b.snap;invalid.f.side[1].fx[Frost]=10.5f;assert(!valid(invalid));
+    invalid=b.snap;invalid.f.side[1].frostCooldown=481;assert(!valid(invalid));
+    invalid=b.snap;invalid.f.side[1].frostCooldown=-1;assert(!valid(invalid));
+    invalid=b.snap;invalid.f.side[1].magnetWaiting=2;assert(!valid(invalid));
+    invalid=b.snap;invalid.f.puck[0].launchLimit=-1;assert(!valid(invalid));
+    // Đĩa phóng từ Magnet vượt trần đúng 240 bước, cả hai máy cùng về trần.
+    d.p.y=80;
+    for(int k=0;k<powerSteps-1;++k)h.step();
+    run(110);
+    assert(b.snap.f.puck[0].power==1 && c.snap.f.puck[0].v.len()>maxSpeed);
+    h.step();run(110);
+    for(auto scene:{&h.f,&b.snap.f,&c.snap.f}){
+        assert(!scene->puck[0].power && std::abs(scene->puck[0].v.len()-maxSpeed)<.1f);
+        assert(scene->puck[0].momentum<=maxSpeed);
+    }
+    // Ba đĩa, cùng kiểm tra thông tin máy chủ, khách chơi và khán giả.
+    a.snap.cfg.mode=3;a.snap.gear[1]={{Magnet,Frost}};
+    h.begin(a.snap.cfg,{},a.snap.gear[1],false);h.phase=Live;
+    h.f.side[1].charge=100;
+    auto& pack=h.f.puck;
+    pack[0]={{502,90},{-1700,0}};pack[1]={{498,M},{1550,0}};pack[2]={{502,390},{-1500,0}};
+    ++b.key[1];run(100);h.step();run(100);
+    for(auto scene:{&h.f,&b.snap.f,&c.snap.f}){
+        assert(scene->count==3 && scene->side[1].fx[Frost]>9.9f);
+        assert(std::abs(scene->puck[0].travel().len()-1740)<.1f);
+        assert(std::abs(scene->puck[1].travel().len()-1000)<.1f);
+        assert(std::abs(scene->puck[2].travel().len()-1650)<.1f);
+    }
+    ++b.key[0];run(100);
+    pack[0]={{769,M-82},{650,0}};pack[1]={{766,M+80},{720,0}};pack[2]={{786,M},{1450,0}};
+    h.step();run(100);
+    for(auto scene:{&h.f,&b.snap.f,&c.snap.f}){
+        assert(scene->held(1)==2 && scene->side[1].charge==5);
+        assert(scene->puck[0].travel().x>0 && scene->puck[1].travel().x>0);
+    }
+    ++b.key[0];run(110);
+    for(auto scene:{&h.f,&b.snap.f,&c.snap.f}){
+        assert(scene->held(1)<0 && scene->puck[2].v.x< -2200);
+        assert(std::abs(scene->puck[2].travel().len()-1000)<.1f);
+        assert(scene->puck[0].v.x>0 && scene->puck[1].v.x>0);
+    }
+    // Ba đĩa không làm tăng phí duy trì. Máy khách không được bỏ qua hồi chiêu.
+    for(int k=0;k<3;++k)pack[k]={{650,110.f+145*k},{}};
+    for(int k=2;k<240;++k)h.step();
+    run(110);
+    for(auto scene:{&h.f,&b.snap.f,&c.snap.f}){
+        assert(scene->side[1].charge==0 && !scene->side[1].fx[Frost] && scene->side[1].frostCooldown==480);
+        for(auto& disk:scene->puck)assert(disk.slow<0);
+    }
+    h.f.side[1].charge=100;
+    ++b.key[1];run(110);assert(h.f.side[1].charge==100 && b.snap.f.side[1].frostCooldown==480);
+    for(int k=0;k<480;++k)h.step();
+    ++b.key[1];run(110);
+    for(auto scene:{&h.f,&b.snap.f,&c.snap.f})assert(scene->side[1].charge==50 && scene->side[1].fx[Frost]==10);
+    std::cout<<"LAN: 3 pucks, Frost + Magnet host/guest/viewer PASS"<<std::endl;
     c.close();b.close();run(210);
     assert(!a.snap.occupied && !a.snap.watch);
     std::cout<<"PASS room discovery, password, ready, input, spectator, rotation, leave; "<<sizeof(Packet)<<" bytes\n";

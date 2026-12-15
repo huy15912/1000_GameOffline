@@ -1,4 +1,4 @@
-# PixelDeck 2.1.1
+# PixelDeck 2.5.0
 
 Thư viện 5 game chơi đơn offline cho Windows 10/11 x64. [Puck Rush](PUCK_RUSH.md) còn hỗ trợ đấu qua mạng LAN.
 
@@ -8,11 +8,11 @@ Thư viện 5 game chơi đơn offline cho Windows 10/11 x64. [Puck Rush](PUCK_R
 2. Giữ thư mục `games` bên cạnh `PixelDeck.exe`. Mở `PixelDeck.exe`.
 3. Chọn game rồi nhấn **Chơi ngay** hoặc **Enter**. Khi thoát game, thư viện hiện lại.
 
-Nếu chỉ tải Puck Rush, giải nén rồi chạy `Puck Rush.exe`. Để đấu LAN, cả hai máy cần dùng cùng phiên bản game và cùng mạng nội bộ.
+Nếu chỉ tải Puck Rush, giải nén rồi chạy `Puck Rush.exe`. Nhấn **F3** tại sảnh để xem nhật ký cập nhật. Khi đấu LAN, hãy dùng cùng mạng nội bộ và cùng tệp EXE để vào phòng Fair Play. Hai gói tải ở trên chứa cùng bản Puck Rush.
 
 | Game | Cách chơi |
 | --- | --- |
-| [Puck Rush](PUCK_RUSH.md) | Air hockey với 6 bot có tùy chọn thích nghi hoặc phòng LAN. Đổi bàn sau mỗi 3 lần ghi bàn của hai bên. |
+| [Puck Rush](PUCK_RUSH.md) | Air hockey với 8 bot, 5 mức khó và chế độ thích nghi. Đấu LAN, cấm/chọn kỹ năng và chọn 1 trong 15 nội tại. Đổi bàn sau mỗi 3 lần ghi bàn của hai bên. |
 | [Skybound](#skybound) | Căn góc phóng máy bay giấy, đón gió và nhặt vàng để bay xa. |
 | [Gemvale](#gemvale) | Ghép vật phẩm, phá băng và hoàn thành 18 màn chơi. |
 | [Neon Bubble Pop](#neon-bubble-pop-111) | Ngắm bắn, nối màu và thả rơi các cụm bóng. |

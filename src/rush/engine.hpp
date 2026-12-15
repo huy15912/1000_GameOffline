@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdint>
 #include <deque>
+#include <limits>
 #include <random>
 #include <string>
 #include <vector>
@@ -16,11 +17,16 @@ constexpr const wchar_t* arenas[]={L"Classic",L"Neon Circuit",L"Frozen Lake",L"B
 constexpr const wchar_t* details[]={L"Mặt bàn chuẩn, phản xạ đều",L"Dải đèn tăng tốc ở hai biên",L"Mặt băng ít ma sát",L"Lực hút bẻ cong đường đĩa",L"Hai cổng dịch chuyển nối nhau",L"Bốn đệm nảy giữa sân",L"Gió chéo đổi chiều",L"Vùng nhiệt đẩy đĩa vọt đi",L"Hai vệ tinh di chuyển",L"Biên sân co giãn theo nhịp"};
 constexpr const wchar_t* rules[]={L"Classic",L"Arcade",L"Chaos",L"Multi Puck",L"One Shot",L"Survival"};
 constexpr const wchar_t* ruleInfo[]={L"Thuần vật lý, tắt kỹ năng",L"Đánh trả để tích lực dùng Q / E",L"Biến cố mới sau mỗi 15 giây",L"Ba đĩa thật trên sân",L"Ai thắng 3 pha trước sẽ thắng",L"Mỗi bên có 5 mạng"};
-constexpr const wchar_t* bots[]={L"Rookie",L"Guardian",L"Striker",L"Trickster",L"Phantom",L"Nightmare"};
-constexpr const wchar_t* plays[]={L"Phản ứng chậm, dễ tập đánh",L"Giữ góc và bảo vệ cầu môn",L"Áp sát và ép sân",L"Đánh chéo, bật tường",L"Đổi hướng và giả động tác",L"Đón trước đường đĩa"};
-constexpr int Magnet=2,CurveShot=3,Illusion=4,Frost=5;
+constexpr const wchar_t* bots[]={L"Rookie",L"Guardian",L"Striker",L"Trickster",L"Phantom",L"Nightmare",L"Reaper",L"Maestro"};
+constexpr const wchar_t* plays[]={L"Phản ứng chậm, dễ tập đánh",L"Giữ góc và bảo vệ cầu môn",L"Áp sát và ép sân",L"Đánh chéo, bật tường",L"Đổi hướng và giả động tác",L"Đón trước đường đĩa",L"Ép sân, đánh bồi vào góc trống",L"Giữ nhịp và dụ đối thủ lệch gôn"};
+constexpr int reaper=6,maestro=7,botCount=int(std::size(bots));
+constexpr int PowerShot=0,Magnet=2,CurveShot=3,Illusion=4,Frost=5;
+constexpr float powerFactor=1.8f;
 constexpr int Dash=6,Overdrive=7,IceLock=8,Flash=9,skillCount=10,iceSteps=720,dashSteps=60;
-constexpr int previewSteps=72,holdSteps=240;
+constexpr int previewSteps=72,holdSteps=1200,powerSteps=240;
+constexpr float frostCap=1000;
+constexpr int frostDrain=5,frostRestSteps=480;
+inline float launchFactor(float secondsLeft){return .8f+.8f*clamp(secondsLeft/5.f,0.f,1.f);}
 constexpr float bendDistance=340,shortPreview=145;
 constexpr float catchRange=145,turnLimit=55*pi/180;
 constexpr int furySteps=960,blinkSteps=24;
@@ -28,10 +34,10 @@ constexpr float rageSpeed=2400;
 constexpr float dashFactor=1.75f;
 constexpr float flashBoost=1.2f;
 constexpr const wchar_t* names[]={L"Power Shot",L"Shield",L"Magnet",L"Curve Shot",L"Illusion",L"Frost",L"Dash",L"Overdrive",L"Ice Lock",L"Flash"};
-constexpr const wchar_t* effect[]={L"Tăng lực cú kế tiếp",L"Chắn cầu môn 2 giây",L"Bắt đĩa, bấm lại để phóng",L"Tích 4 giây, đánh để sút cong",L"Hai đĩa ảo bay độc lập",L"Giảm ngay 75% tốc đĩa tới",L"Tăng tốc đĩa trong 0,25 giây",L"Cuồng nộ 4 giây, cứu một pha phản lưới",L"Đóng băng 3 giây, tích lực từng cú đánh",L"Chặn hoặc đánh bồi trên nửa sân nhà"};
+constexpr const wchar_t* effect[]={L"Lực x1,8 và vượt trần 1 giây",L"Chắn cầu môn 2 giây",L"Bật sẵn, hút 4 giây khi đĩa vào sân",L"Tích 4 giây, đánh để sút cong",L"Hai đĩa ảo bay độc lập",L"Tốn 5 nộ/giây, tối đa 10 giây",L"Tăng tốc đĩa trong 0,25 giây",L"Cuồng nộ 4 giây, cứu một pha phản lưới",L"Đóng băng 3 giây, tích lực từng cú đánh",L"Chặn hoặc đánh bồi trên nửa sân nhà"};
 constexpr const wchar_t* events[]={L"Đĩa khổng lồ",L"Mở rộng cầu môn",L"Thêm hai đĩa",L"Tắt đèn",L"Tường lò xo",L"Tăng tốc liên hoàn",L"Gôn di động"};
-constexpr int cost[]={45,60,45,35,50,45,30,65,50,45};
-constexpr float life[]={6,2,1,4,3,2,.25f,4,3,.32f};
+constexpr int cost[]={45,60,45,35,50,50,30,65,50,45};
+constexpr float life[]={6,2,4,4,3,10,.25f,4,3,.32f};
 struct V{
     float x=0,y=0;
     V operator+(V b)const{return {x+b.x,y+b.y};}
@@ -42,7 +48,28 @@ struct V{
     V unit()const{float l=len();return l<.01f?V{1,0}:*this*(1/l);}
     V cap(float v)const{return len()>v?unit()*v:*this;}
 };
-struct Gear{int skill[2]={0,1},skin=0,trail=0,burst=0;};
+enum Passive {Spammer,Parry,Gambler,Momentum,LastStand,BankMaster,Capacitor,Precision,
+              Berserker,QuickDraw,Insurance,Echo,Payback,Oracle,Juggernaut,passiveCount};
+constexpr float centerRadius=90,revengeSpeed=2000;
+constexpr int parrySteps=72,parryHit=24,parryMiss=168;
+constexpr int echoRestSteps=1440,echoLinkSteps=240;
+struct Gear{int skill[2]={0,1},skin=0,trail=0,burst=0,passive=-1;};
+// Cặp đầu là combo minh họa. Các cặp còn lại đổi theo trận, không ghi đè lượt cấm/chọn.
+inline Gear botGear(int b,int variant){
+    constexpr int pairs[][4][2]={
+        {{Magnet,Frost},{1,Dash},{PowerShot,1},{IceLock,Dash}},
+        {{1,Dash},{Magnet,1},{IceLock,1},{Magnet,Frost}},
+        {{PowerShot,Dash},{Flash,PowerShot},{CurveShot,Dash},{Overdrive,Dash}},
+        {{CurveShot,Dash},{Magnet,CurveShot},{CurveShot,PowerShot},{CurveShot,Illusion}},
+        {{Illusion,Dash},{Flash,Illusion},{CurveShot,Illusion},{IceLock,Flash}},
+        {{Overdrive,CurveShot},{PowerShot,CurveShot},{Magnet,PowerShot},{Overdrive,Dash}},
+        {{Flash,Dash},{IceLock,Flash},{PowerShot,Dash},{CurveShot,Dash}},
+        {{Magnet,CurveShot},{CurveShot,Illusion},{Frost,Overdrive},{Magnet,PowerShot}}
+    };
+    static_assert(std::size(pairs)==botCount && std::size(plays)==botCount);
+    auto& pair=pairs[b][variant];
+    return {{pair[0],pair[1]},1,2,1};
+}
 inline V rotate(V v,float angle){
     float c=std::cos(angle),s=std::sin(angle);
     return {v.x*c-v.y*s,v.x*s+v.y*c};
@@ -58,7 +85,30 @@ struct Player{
     V p,v;
     float charge=50,fx[skillCount]{},peak=0;
     int score=0,saves=0,hits=0,used=0;
-    int fury=0,guard=0,blink=0,pass=-1,landing=0;
+    int16_t fury=0;
+    int8_t guard=0,blink=0,pass=-1,landing=0;
+    int16_t magnetWaiting=0,frostCooldown=0;
+    int16_t parry=0,echo=0,link=0;
+    int8_t passive=-1,pay=0,layers=0,prior=-1;
+    float reserve=0;
+    float capacity()const{return passive==Spammer?150:pay==1?200:100;}
+    void gain(float amount){
+        float total=charge+amount*(pay==1?2:1);
+        if(passive==Capacitor && total>100)reserve=std::min(30.f,reserve+total-100);
+        charge=std::min(capacity(),total);
+    }
+    // Trong 120 đơn vị sát gôn giữ nguyên kích thước. Tăng dần đến 110% ở mốc 215.
+    float radiusAt(float x)const{
+        return passive==Juggernaut?R*(1+.1f*clamp((std::min(x,W-x)-120)/95,0.f,1.f)):R;
+    }
+    float radius()const{return radiusAt(p.x);}
+    bool enraged()const{return passive==Berserker && charge<25;}
+    void advance(){
+        if(parry>0){if(!--parry)parry=-parryMiss;}
+        else if(parry<0)++parry;
+        if(echo)--echo;
+        if(link)--link;
+    }
     int ignoreMask()const{return landing | (pass<0?0:1<<pass);}
     float brokeAt=-2;
     V flashFrom{},flashTo{};
@@ -66,17 +116,25 @@ struct Player{
 struct Disc{
     V p,v;
     float spin=0,warp=0;
-    int owner=-1;
+    int8_t owner=-1,banks=0,entry=0;
     float momentum=0,lastHit=-1,lastBank=-1;
     V stored{};
-    int ice=0,dash=0,iceStriker=-1;
-    int holder=-1,slow=-1,preview=0;
+    int16_t ice=0;
+    int8_t dash=0,preview=0;
+    static_assert(iceSteps<=32767 && dashSteps<=127 && previewSteps<=127);
+    // Gói LAN chứa cả bảy đĩa. Dùng một byte cho mỗi chỉ số phe.
+    int8_t iceStriker=-1,holder=-1,slow=-1,frostBoost=-1;
+    int16_t power=0,frostLimit=int16_t(maxSpeed);
+    float launchLimit=0;
     float turn=0,arcLeft=0;
     void clearCurve(){preview=0;turn=arcLeft=0;}
     V travel()const{
         if(ice || holder>=0)return {};
-        if(preview)return v*.06f;
-        return v*((dash?dashFactor:1.f)*(slow>=0?.25f:1.f));
+        V speed=v*(preview?.06f:dash?dashFactor:1.f);
+        if(slow>=0)return speed.cap(frostCap);
+        // Chỉ phần thưởng Frost bị chặn. Không cắt tốc riêng của Dash hoặc Power Shot.
+        if(frostBoost<0 || speed.len()>=frostLimit)return speed;
+        return (speed*1.1f).cap(float(frostLimit));
     }
 };
 enum Phase{Serve,Live,Goal,Replay,Over};
@@ -98,11 +156,18 @@ struct Frame{
         return -1;
     }
     int count=1,rally=0,record=0,event=-1,next=0,serial=0,noise=0;
+    int serveGuard=0;
     float time=0,until=15,remain=0,force=0;
     V impact;
     float radius()const{return event==0?31:19;}
-    float ceiling(const Disc& d)const{
-        return d.owner>=0 && d.owner<2 && side[d.owner].fury?rageSpeed:maxSpeed;
+    float baseCeiling(const Disc& d,int striker=-1)const{
+        int i=striker<0?d.owner:striker;
+        if(i<0 || i>1)return maxSpeed;
+        return side[i].fury?rageSpeed:side[i].pay==1?revengeSpeed:maxSpeed;
+    }
+    float ceiling(const Disc& d,int striker=-1)const{
+        if(d.power>0)return std::numeric_limits<float>::max();
+        return std::max(d.launchLimit,baseCeiling(d,striker));
     }
     float gap()const{return event==1?121:81;}
     float gate()const{return M+(event==6?std::sin(time*2.35f)*86:0);}
@@ -153,39 +218,40 @@ struct Match{
     int pinch[3]{};
     bool pressing[3][2]{};
     float aiSkill=0;
-    int holdLeft[2]{},botFollow=-1;
+    int holdLeft[2]{},botFollow=0;
     float followUntil=0;
     bool solo=true;
+    float guardBias=0;
+    int lastHits=0;
     std::mt19937 rng{91};
     std::deque<Frame> tape;
     int tick=0;
     Config table()const{return tableAt(cfg,f,phase);}
     int randN(int n){return int(rng()%n);}
     void serve(){
-        botFollow=-1;
+        botFollow=0;
         for(auto& g:f.ghost)g={};
         for(int i:{0,1}){f.source[i]=-1;holdLeft[i]=0;}
-        phase=Serve;timer=1.55f;aiWait=0;tape.clear();f.rally=0;
+        phase=Serve;timer=1.55f;aiWait=0;tape.clear();f.rally=0;f.serveGuard=0;
         for(auto& n:vertical)n=0;
-        aiSkill=adapt.enabled?1.35f-.65f*adapt.level():2.8f;
+        aiSkill=2.6f-2.25f*adapt.level();
         for(auto& n:pinch)n=0;
         for(auto& pair:pressing)pair[0]=pair[1]=false;
         for(auto& r:release)r={};
         f.count=cfg.mode==3 || f.event==2?3:1;
         for(int i:{0,1}){
             auto& s=f.side[i];s.v={};aim[i]=s.p={i?878.f:122.f,M};
+            s.passive=cfg.powers()?gear[i].passive:-1;
+            s.layers=0;s.reserve=0;s.parry=s.link=0;s.prior=-1;
             for(auto& x:s.fx)x=0;
-            s.fury=s.guard=s.blink=s.landing=0;s.pass=-1;s.brokeAt=-2;
+            s.fury=s.guard=s.blink=s.landing=s.magnetWaiting=0;s.pass=-1;s.brokeAt=-2;
         }
         for(int i=0;i<3;++i)f.puck[i]={{500,M+(i==0?0:i==1?-98:98.f)},{0,0}};
     }
-    void begin(Config c,Gear a,Gear b,bool single,bool scaleBot=false){
-        adapt={single && scaleBot};
-        if(adapt.enabled){
-            // Mỗi cặp tốn tối đa 100 năng lượng, cả hai kỹ năng đều đi qua cast().
-            constexpr int pairs[][2]={{2,5},{3,6},{0,3},{5,0},{6,4},{7,3}};
-            for(int j:{0,1})b.skill[j]=pairs[c.bot][j];
-        }
+    void begin(Config c,Gear a,Gear b,bool single,bool scaleBot=false,bool drafted=false,int difficulty=3){
+        adapt={single && scaleBot,single?(clamp(difficulty,1,5)-3)*.5f:0.f};
+        guardBias=0;lastHits=0;
+        if(single && !drafted && b.passive<0 && scaleBot)b=botGear(c.bot,0);
         cfg=c;solo=single;gear[0]=a;gear[1]=b;scorer=-1;
         f={};f.next=randN(7);tick=0;serve();
     }
@@ -193,7 +259,7 @@ struct Match{
     static int intercept(const Frame& scene,int side,int map,V& pad){
         if(scene.held(side)>=0)return -1;
         float sign=side?-1.f:1.f,best=1e8f;
-        float reach=R+scene.radius(),edge=scene.edge(map);
+        float edge=scene.edge(map);
         int chosen=-1;
         for(int j=0;j<scene.count;++j){
             auto& d=scene.puck[j];
@@ -203,15 +269,24 @@ struct Match{
             if(dist>W*.5f)continue;
             float rank=defend?std::min(9.f,dist/towards):10.f+(W-dist)/W;
             if(rank>=best)continue;
-            V p=bound(d.p,side,edge);
-            float dy=p.y-d.p.y;
-            p.x=d.p.x-sign*std::sqrt(std::max(0.f,reach*reach-dy*dy));
-            if(p.x<R || p.x>W-R || (p.x-W*.5f)*sign>-R || (scene.side[1-side].p-p).len()<2*R)continue;
+            V p=padBound(scene,d.p,side,edge);
+            for(int k=0;k<4;++k){
+                float reach=scene.side[side].radiusAt(p.x)+scene.radius(),dy=p.y-d.p.y;
+                p.x=d.p.x-sign*std::sqrt(std::max(0.f,reach*reach-dy*dy));
+            }
+            float radius=scene.side[side].radiusAt(p.x),reach=radius+scene.radius();
+            if(p.x<radius || p.x>W-radius || (p.x-W*.5f)*sign>-radius ||
+               (scene.side[1-side].p-p).len()<radius+scene.side[1-side].radius())continue;
             bool clear=true;
             for(int k=0;k<scene.count;++k)if(j!=k && (scene.puck[k].p-p).len()<reach)clear=false;
             if(clear){pad=p;chosen=j;best=rank;}
         }
         return chosen;
+    }
+    bool tryParry(int i){
+        auto& s=f.side[i];
+        if(phase!=Live || s.passive!=Parry || s.parry)return false;
+        s.parry=parrySteps;return true;
     }
     void startCurve(int i,Disc& d){
         auto& charge=f.side[i].fx[CurveShot];
@@ -245,7 +320,7 @@ struct Match{
             ++s.hits;++f.rally;f.record=std::max(f.rally,f.record);
             if(save)++s.saves;
         }
-        d.owner=i;d.spin=0;d.clearCurve();d.slow=-1;
+        d.owner=i;d.banks=d.entry=0;d.spin=0;d.clearCurve();d.launchLimit=0;d.frostBoost=-1;
         if(cfg.tempo){speed=std::max(speed,d.momentum)+115;d.lastHit=f.time;}
         d.v=dir*speed;
         boostHit(i,d);
@@ -253,12 +328,25 @@ struct Match{
         if(cfg.tempo)d.momentum=d.v.len();
         s.peak=std::max(s.peak,d.v.len());
     }
+    // Cùng một lần kích hoạt cho cú vợt, Flash, Magnet hoặc cú đánh vào băng.
+    float takePower(int i,Disc& d){
+        float& ready=f.side[i].fx[PowerShot];
+        if(ready<=0)return 1.f;
+        ready=0;d.power=powerSteps;d.launchLimit=0;
+        return powerFactor;
+    }
     void boostHit(int i,Disc& d){
         auto& s=f.side[i];
-        if(s.fx[0]>0){s.fx[0]=0;d.v=d.v*1.8f;}
+        d.v=d.v*takePower(i,d);
         if(f.event==5)d.v=d.v*1.05f;
         if(s.fury)d.v=d.v*1.35f;
-        d.v=d.v.cap(s.fury?rageSpeed:maxSpeed);
+        d.v=d.v.cap(f.ceiling(d,i));
+    }
+    static bool magnetCandidate(const Disc& d,int i){
+        if(d.ice || d.preview || d.holder>=0 || d.v.len()<1)return false;
+        float sign=i?-1.f:1.f;
+        // Ngay lúc giao, chỉ bên nhận mới tính là đĩa đã vào sân.
+        return (d.p.x-W/2)*sign<0 || (d.p.x==W/2 && d.v.x*sign<=0);
     }
     static int targetDisc(const Frame& scene,int i,int skill){
         float best=1e9f,sign=i?-1.f:1.f;
@@ -268,9 +356,7 @@ struct Match{
             if(d.ice || d.preview || d.holder>=0 || d.v.len()<1)continue;
             float distance=(d.p-scene.side[i].p).len();
             if(skill==Magnet){
-                if(distance>catchRange || (d.p.x-W/2)*sign>0)continue;
-            }else if(skill==Frost){
-                if(sign*d.v.x>=0 || d.slow>=0)continue;
+                if(distance>catchRange || !magnetCandidate(d,i))continue;
             }else if(d.owner!=i || sign*d.v.x<=0)continue;
             if(distance<best){best=distance;pick=j;}
         }
@@ -280,23 +366,79 @@ struct Match{
         return V{i?-1.f:1.f,clamp((y-M)/210.f,-1.f,1.f)*.8f}.unit();
     }
     static V socketPos(const Frame& scene,int i){
-        return scene.side[i].p+V{(i?-1.f:1.f)*(R+scene.radius()+1),0};
+        return scene.side[i].p+V{(i?-1.f:1.f)*(scene.side[i].radius()+scene.radius()+1),0};
     }
-    static V carrying(V pad,int i,float radius){
-        float x=W/2-R-2*radius-2;
+    static V carrying(V pad,int i,float radius,float padSize=R){
+        float x=W/2-padSize-2*radius-2;
         pad.x=i?std::max(pad.x,W-x):std::min(pad.x,x);
         return pad;
     }
     void launch(int i,int j){
         auto& s=f.side[i];auto& d=f.puck[j];
+        float speed=d.stored.len()*launchFactor(holdLeft[i]*dt);
         holdLeft[i]=0;s.fx[Magnet]=0;
-        d.holder=-1;d.v=magnetDir(i,s.p.y)*d.stored.len();d.stored={};
+        d.holder=-1;d.v=magnetDir(i,s.p.y)*speed;d.stored={};d.banks=d.entry=0;
+        d.launchLimit=speed;d.frostBoost=-1;
         d.lastHit=f.time;boostHit(i,d);
+        frostZone(d);
         startCurve(i,d);
         if(cfg.tempo)d.momentum=d.v.len();
         s.peak=std::max(s.peak,d.v.len());
         pressing[j][i]=true;
         f.sound(2,d.p);
+    }
+    // Khi vượt vạch, giữ hướng đánh và cộng đúng một lần vào tốc độ di chuyển.
+    void frostZone(Disc& d)const{
+        int side=d.p.x<W*.5f?0:d.p.x>W*.5f?1:(d.v.x<0?0:1);
+        if(d.slow>=0 && side!=d.slow && f.side[d.slow].fx[Frost]>0)d.frostBoost=d.slow;
+        if(d.frostBoost==side)d.frostBoost=-1;
+        d.frostLimit=int16_t(f.baseCeiling(d));
+        d.slow=f.side[side].fx[Frost]>0?side:-1;
+    }
+    static void endFrost(Player& s){
+        s.fx[Frost]=0;
+        s.frostCooldown=frostRestSteps;
+    }
+    static void tickFrost(Player& s){
+        if(s.frostCooldown>0)--s.frostCooldown;
+        if(s.fx[Frost]<=0)return;
+        // Tính theo bước vật lý, thu đúng một lần mỗi giây kể cả giây thứ 10.
+        int left=int(std::lround(s.fx[Frost]/dt))-1;
+        if(left%240==0)s.charge=std::max(0.f,s.charge-frostDrain);
+        if(left<=0 || s.charge<=0)endFrost(s);
+        else s.fx[Frost]=left*dt;
+    }
+    void refreshFrost(){
+        for(int k=0;k<f.count;++k)frostZone(f.puck[k]);
+        for(auto& g:f.ghost)if(g.owner>=0)frostZone(g);
+    }
+    void attract(int i,bool sweep){
+        auto& s=f.side[i];
+        if(s.fx[Magnet]<=0 || s.blink || f.held(i)>=0)return;
+        if(s.magnetWaiting){
+            for(int k=0;k<f.count;++k)if(magnetCandidate(f.puck[k],i)){s.magnetWaiting=0;break;}
+            if(s.magnetWaiting)return;
+        }
+        int j=targetDisc(f,i,Magnet);
+        // Quét đường rê để một cú flick nhanh không lọt qua vùng hút.
+        if(j<0 && sweep){
+            float best=2;
+            for(int k=0;k<f.count;++k){
+                auto& p=f.puck[k];
+                if(!magnetCandidate(p,i))continue;
+                V rel=p.p-previous[i],path=s.p-previous[i]-p.travel()*dt;
+                float t=clamp(rel.dot(path)/std::max(.0001f,path.dot(path)),0.f,1.f);
+                if(t<best && (rel-path*t).len()<=catchRange){best=t;j=k;}
+            }
+        }
+        if(j<0)return;
+        auto& d=f.puck[j];
+        s.p=carrying(s.p,i,f.radius(),s.radius());
+        d.p=socketPos(f,i);d.stored=d.v;d.v={};d.holder=i;d.owner=i;
+        d.slow=d.frostBoost=-1;d.launchLimit=0;d.power=0;d.clearCurve();d.spin=0;
+        holdLeft[i]=holdSteps;s.fx[Magnet]=holdSteps*dt;
+        pressing[j][0]=pressing[j][1]=false;pinch[j]=0;
+        f.sound(3,d.p);
     }
     void split(int i,int j){
         auto& d=f.puck[j];
@@ -309,36 +451,24 @@ struct Match{
         }
     }
     bool cast(int i,int slot){
-        if(phase!=Live || !cfg.powers() || slot<0 || slot>1)return false;
+        if(!cfg.powers() || slot<0 || slot>1)return false;
         auto& s=f.side[i];int n=gear[i].skill[slot];
+        if(phase!=Live && !(phase==Serve && n==Magnet))return false;
         if(n==Magnet && f.held(i)>=0){launch(i,f.held(i));return true;}
         if(n<0 || n>=skillCount || s.charge<cost[n] || s.fx[n]>0)return false;
+        // Không trừ phí nếu vừa bật đã cạn nộ và tan ngay.
+        if(n==Frost && (s.frostCooldown>0 || s.charge<=cost[Frost]))return false;
         V origin=s.p;
         float duration=life[n];
         if(n==CurveShot){
             if(f.windingShot(i)>=0)return false;
             // Giá trị dương đánh dấu đã bật. Riêng Curve Shot đếm lên và giữ ở mức đầy.
             duration=.000001f;
-        }else if(n>=Magnet && n<=Frost){
+        }else if(n==Illusion){
             int j=targetDisc(f,i,n);
             if(j<0)return false;
             auto& d=f.puck[j];origin=d.p;
-            if(n==Magnet){
-                if(s.blink)return false;
-                s.p=carrying(s.p,i,f.radius());
-                d.p=socketPos(f,i);d.stored=d.v;d.v={};
-                d.holder=i;d.owner=i;d.slow=-1;d.clearCurve();d.spin=0;
-                holdLeft[i]=holdSteps;
-                pressing[j][0]=pressing[j][1]=false;
-                pinch[j]=0;
-            }else if(n==Illusion)split(i,j);
-            else{
-                for(int k=0;k<f.count;++k){
-                    auto& p=f.puck[k];
-                    if(!p.ice && p.holder<0 && p.slow<0 && (i?p.v.x:-p.v.x)>0)p.slow=i;
-                }
-                for(auto& p:f.ghost)if(p.owner>=0 && p.slow<0 && (i?p.v.x:-p.v.x)>0)p.slow=i;
-            }
+            split(i,j);
         }
         if(n==Overdrive){s.fury=furySteps;s.guard=1;s.brokeAt=-2;}
         if(n==Flash){
@@ -368,6 +498,23 @@ struct Match{
             }
         }
         s.charge-=cost[n];s.fx[n]=duration;++s.used;
+        s.layers=0;
+        if(s.passive==Capacitor){s.charge+=s.reserve;s.reserve=0;}
+        if(s.passive==Gambler && randN(4)==0)s.gain(cost[n]*.5f);
+        if(s.passive==Echo){
+            if(!s.echo && s.link && s.prior!=n){s.gain(15);s.echo=echoRestSteps;s.link=0;}
+            else s.link=echoLinkSteps;
+        }
+        // HUD cần biết lần kích hoạt gần nhất, kể cả khi vừa bật đã đánh trúng.
+        // Echo đọc kỹ năng trước đó ở trên rồi mới ghi nhận lần này.
+        s.prior=int8_t(n);
+        if(n==Magnet){
+            s.magnetWaiting=1;
+            if(phase==Live)attract(i,false);
+        }
+        // Kỹ năng còn lại có thể tiêu hết nộ ngay giữa hai lần trừ phí.
+        if(s.fx[Frost]>0 && s.charge<=0){endFrost(s);refreshFrost();}
+        else if(n==Frost)refreshFrost();
         f.sound(3,origin);return true;
     }
     void adaptiveSkill(const Disc& d){
@@ -376,32 +523,111 @@ struct Match{
         float dx=bot.p.x-d.p.x;
         if(d.v.x<100 || dx<0 || dx>110+d.v.x*.26f)return;
         int q=gear[1].skill[0],e=gear[1].skill[1];
-        if(bot.fx[q]>0 || bot.fx[e]>0)return;
+        // Chờ đĩa thật sự vào sân để tránh phí nhịp quyết định khi Flash chưa hợp lệ.
+        if(cfg.bot==reaper && (q==Flash || e==Flash) && d.p.x<W/2)return;
         float level=adapt.level();
-        aiSkill=.7f;
-        // Tích đủ lực cho cả cặp. Đôi khi dùng lẻ để cứu một cú sút sớm.
-        if(bot.charge>=cost[q]+cost[e] && randN(100)<8+76*level){
-            // Hãm trước rồi mới bắt, vì Frost không tác động lên đĩa đang giữ.
-            int first=q==Magnet && e==Frost?1:0;
+        int curve=q==CurveShot?0:e==CurveShot?1:-1;
+        int other=curve>=0?1-curve:0;
+        if(curve>=0 && bot.fx[CurveShot]>0 && !bot.fx[gear[1].skill[other]]){
+            int skill=gear[1].skill[other];
+            if(skill==Dash || skill==Illusion){
+                botFollow=1<<other;followUntil=f.time+.85f;
+            }else cast(1,other);
+            aiSkill=.65f;
+            return;
+        }
+        if(bot.fx[q]>0 || bot.fx[e]>0)return;
+        aiSkill=.55f;
+        // Dùng đúng luật cast của người chơi. Dash và Illusion chờ cú trả rồi mới bật.
+        int required=cost[q]+cost[e]+((q==Frost || e==Frost) && bot.capacity()>100?5:0);
+        if(bot.charge>=required && randN(100)<6+90*level){
+            int first=(e==IceLock || e==PowerShot || e==CurveShot || q==Dash || q==Illusion)?1:0;
             for(int slot:{first,1-first}){
-                int skill=gear[1].skill[slot];
-                if(skill==Dash && gear[1].skill[1-slot]==CurveShot){
-                    botFollow=slot;followUntil=f.time+.75f;
-                    continue;
-                }
-                if(!cast(1,slot) && (skill==Illusion || skill==Magnet)){
-                    botFollow=slot;followUntil=f.time+.75f;
-                }
+                int skill=gear[1].skill[slot],pair=gear[1].skill[1-slot];
+                if(skill==Dash || skill==Illusion || (skill==Flash && pair==IceLock)){
+                    botFollow|=1<<slot;followUntil=f.time+(pair==IceLock?3.45f:1.f);
+                }else cast(1,slot);
             }
-            aiSkill=5.5f-2.5f*level;
-        }else if(randN(100)<12+14*level && cast(1,randN(2))){
-            aiSkill=4.5f-1.6f*level;
+            aiSkill=4.8f-3.5f*level;
+        }else if(randN(100)<18+20*level){
+            int slot=randN(2);
+            if(gear[1].skill[slot]==Dash || gear[1].skill[slot]==Illusion){
+                botFollow|=1<<slot;followUntil=f.time+.8f;
+            }else if(cast(1,slot))aiSkill=3.6f-1.9f*level;
         }
     }
     void followShot(){
-        if(botFollow<0)return;
-        if(f.time<=followUntil && gear[1].skill[botFollow]==Dash && f.windingShot(1)<0)return;
-        if(f.time>followUntil || cast(1,botFollow))botFollow=-1;
+        if(!botFollow)return;
+        if(f.time>followUntil){botFollow=0;return;}
+        for(int slot:{0,1})if((botFollow>>slot)&1)followSlot(slot);
+    }
+    void followSlot(int slot){
+        int z=gear[1].skill[slot];
+        if(z==Flash){
+            for(int j=0;j<f.count;++j)if(f.puck[j].ice)return;
+        }
+        if(z==Dash && f.windingShot(1)<0){
+            int j=targetDisc(f,1,Dash);
+            if(j<0)return;
+            // Dash chọn đĩa gần nhất. Tránh tăng tốc nhầm đĩa đang tới trong Multi Puck.
+            for(int k=0;k<f.count;++k)
+                if((f.puck[k].p-f.side[1].p).len()<(f.puck[j].p-f.side[1].p).len())return;
+        }
+        if(cast(1,slot))botFollow&=~(1<<slot);
+    }
+    // Chọn điểm chặn có thể tới kịp. Đặt tâm vợt sau đĩa theo pháp tuyến phản xạ.
+    V returnAim(const Disc& d,V fallback,float level,float miss)const{
+        const Player& bot=f.side[1];
+        V speed=d.preview || d.slow>=0 || d.frostBoost>=0?d.v:d.travel();
+        if(d.ice || d.holder>=0 || d.preview)return fallback;
+        float reach=bot.radius()+f.radius();
+        // Đĩa đã qua lưng và đang rời gôn. Né sang bên trước khi vòng về,
+        // không vung vợt từ phía trước đĩa đẩy ngược vào lưới nhà.
+        if(d.p.x>bot.p.x-8 && speed.x<=0 && d.p.x>510){
+            float gap=reach+26;
+            float side=bot.p.y<d.p.y?-1.f:1.f;
+            if(d.p.y<gap+R)side=1;
+            if(d.p.y>H-gap-R)side=-1;
+            bool clear=std::abs(d.p.y-bot.p.y)>gap;
+            return {clear?std::min(d.p.x+reach+12,946.f):bot.p.x-12,
+                    d.p.y+side*(gap+18)};
+        }
+        if(speed.x<0 && d.p.x<bot.p.x && d.owner==1)
+            return {cfg.bot==reaper?718.f:fallback.x,M+(d.p.y-M)*.27f};
+        if(speed.x<90)return fallback;
+        float lo=f.edge(table().map())+f.radius();
+        float run=(350+965*level)*(cfg.bot==reaper?1.06f:cfg.bot==0?.92f:1.f);
+        float sign=f.side[0].p.y>M?-1.f:1.f;
+        if(cfg.bot==maestro && std::abs(guardBias)>.22f)sign=guardBias>0?-1.f:1.f;
+        float goal=f.gate()+sign*std::min(48.f,f.gap()*.59f);
+        constexpr float line[]={755,849,552,704,678,792,585,734};
+        float home=cfg.bot==reaper?bot.p.x-reach-32:line[cfg.bot];
+        float start=clamp(std::max(d.p.x+16,home),line[cfg.bot],884.f);
+        V best={944,f.gate()};
+        float bestLate=1e6f;
+        for(float x=start;x<942;x+=17){
+            float distance=x-d.p.x;
+            if(distance<0)continue;
+            float flight=distance/speed.x;
+            if(d.dash && d.slow<0 && flight>d.dash*dt)
+                flight=d.dash*dt+(flight-d.dash*dt)*dashFactor;
+            float y=d.p.y+distance*speed.y/speed.x;
+            V incoming=speed.unit();
+            for(int k=0;k<6 && (y<lo || y>H-lo);++k){
+                y=y<lo?2*lo-y:2*(H-lo)-y;
+                incoming.y=-incoming.y;
+            }
+            float target=goal;
+            if(cfg.bot==3 && std::abs(y-M)>62)target=y>M?2*(H-lo)-goal:2*lo-goal;
+            V out=V{-x,target-y}.unit(),normal=(out-incoming).unit();
+            V pos=V{x,y}-normal*(reach-4);
+            pos.y+=miss;
+            pos=padBound(f,pos,1,f.edge(table().map()));
+            float late=(pos-bot.p).len()/run-flight;
+            if(late<bestLate){bestLate=late;best=pos;}
+            if(late<-.018f)break;
+        }
+        return best;
     }
     void ai(){
         auto& s=f.side[1];int b=cfg.bot;
@@ -409,70 +635,149 @@ struct Match{
         aiSkill-=dt;
         followShot();
         if((aiWait-=dt)>0)return;
-        constexpr float delay[]={.38f,.26f,.245f,.205f,.19f,.18f};
-        constexpr int err[]={111,74,88,67,74,78};
-        aiWait=delay[b];Disc d=f.puck[0];float threat=-1e6f;
+        if(s.passive==Parry && !s.parry){
+            for(int j=0;j<f.count;++j){
+                auto& disk=f.puck[j];auto v=disk.travel();
+                if(v.x>0 && disk.p.x<s.p.x && s.p.x-disk.p.x<56+v.x*.25f && randN(100)<15+78*adapt.level()){
+                    tryParry(1);break;
+                }
+            }
+        }
+        float level=adapt.level();
+        float style=b==0?1.12f:b==5?.90f:b==reaper?.96f:1.f;
+        aiWait=(.265f-.17f*level)*style;
+        if(b==maestro && f.side[0].hits!=lastHits){
+            lastHits=f.side[0].hits;
+            guardBias=.68f*guardBias+.32f*clamp((f.side[0].p.y-M)/110,-1.f,1.f);
+        }
+        Disc d=f.puck[0];float threat=-1e6f;
         for(int j=0;j<f.count;++j){
             auto& k=f.puck[j];float v=k.p.x+k.v.x*.21f;
             if(v>threat){threat=v;d=k;}
         }
         if(f.source[0]>=0 && (f.ghost[0].owner>=0 || f.ghost[1].owner>=0)){
             // Chỉ đổi mục tiêu ở nhịp quan sát của bot. Bot giỏi vẫn có thể bị lừa.
-            int chance=clamp(67-b*8-int(12*adapt.form),14,78);
+            int chance=clamp(58-std::min(b,5)*5-int(16*adapt.form),14,78);
             if(randN(100)<chance){
                 int pick=randN(2);
                 d=f.ghost[f.ghost[pick].owner>=0?pick:1-pick];
             }
         }
-        if(d.preview)d.v=d.travel();
-        else if(d.slow>=0)d.v=d.v*.25f;
+        // Bot cũng chỉ nhìn thấy dự báo trong nhịp Tiên tri, kể cả khi đang theo đĩa ảo.
+        float oracleY=-1;
+        if(s.passive==Oracle && d.v.x>0){
+            auto path=forecast(f,table(),d,1,true);
+            for(auto v:path)if(v.x>=s.p.x-R){oracleY=v.y;break;}
+        }
+        if(d.preview || d.slow>=0 || d.frostBoost>=0)d.v=d.travel();
         float fast=clamp((d.v.x-540)/620,0.f,1.f);
         float form=adapt.form;
-        aiWait*=1-form*(.25f+.18f*fast);
+        aiWait*=1-.09f*level*fast;
         V p=d.p;
-        float x=b==1?902:b==2?660:b==5?875:855;
+        float x=b==1?902:b==2?660:b==reaper?715:b==5?875:855;
         float y=M+(p.y-M)*.42f;
         if(b==4)y+=55*std::sin(f.time*7);
         if(p.x>464 || d.v.x>50){
             if(b!=1 && (d.v.x<85 || p.x>660))x=std::max(550.f,p.x-44);
             if(p.x>s.p.x+22)x=922;
-            constexpr float foresight[]={0,.135f,.055f,.10f,.16f,.21f};
+            constexpr float foresight[]={.08f,.15f,.105f,.13f,.16f,.21f,.155f,.185f};
             float horizon=std::max(0.f,foresight[b]+form*(.075f+.085f*fast));
             float t=clamp((x-p.x)/std::max(d.v.x,95.f),0.f,horizon);
             y=p.y+d.v.y*t;
             float lo=f.radius()+f.edge(table().map());
             for(int i=0;i<5 && (y<lo || y>H-lo);++i)y=y<lo?2*lo-y:2*(H-lo)-y;
             if(b==3)y+=p.y>M?28:-28;
+            if((b==reaper || b==maestro) && d.v.x>0){
+                float open=f.side[0].p.y>M?-1.f:1.f;
+                if(b==maestro && std::abs(guardBias)>.22f)open=guardBias>0?-1.f:1.f;
+                float goal=f.gate()+open*55;
+                y+=clamp((y-goal)*.05f,-13.f,13.f)*level;
+            }
             if(b==5 && p.x>680)y+=(p.y-M)*.1f;
         }
         // Vẫn có sai số khi bắt đĩa nhanh, kể cả khi đang ở mức thích nghi cao nhất.
-        int error=int(err[b]*(1-form*(.18f+.1f*fast)));
-        if(adapt.enabled)error=std::max(error,72);
-        aim[1]={x,y+randN(error*2+1)-error};
+        int error=int((72+42*(1-level)+104*std::pow(1-level,9.f))*style);
+        if(fast>.8f && randN(100)<5)error+=65;
+        if(oracleY>=0)y=oracleY;
+        float miss=float(randN(error*2+1)-error);
+        aim[1]={x,y+miss};
+        if(!d.ice && f.held(1)<0 && oracleY<0){
+            // Sai số phụ thuộc nhịp đọc đĩa, tăng khi đĩa lao nhanh hoặc đổi góc.
+            float spread=(b==reaper?.085f:.17f)+.75f*(1-level)+.06f*fast;
+            V interceptPoint=returnAim(d,aim[1],level,miss*spread);
+            // Mọi cấp đều né khi đĩa đã qua lưng. Cấp 4–5 mới chủ động căn góc phản công.
+            float confidence=clamp((level-.5f)*1.72f,0.f,.86f);
+            if(d.p.x>s.p.x-8 && d.v.x<=0)confidence=1;
+            // Lúc tăng tốc đột ngột, bot cần một nhịp để đọc lại hướng.
+            if(d.travel().x>1380 && std::abs(miss)>error*.73f){
+                // Lùi về chặn gôn thay vì lao ngang qua đĩa lúc chưa kịp căn góc.
+                interceptPoint={916,interceptPoint.y+miss*.86f};
+            }
+            aim[1]=aim[1]+(interceptPoint-aim[1])*confidence;
+        }
         // Khi đĩa đã lọt ra sau, tránh ép sát góc rồi đánh liên tục vào tường.
         if(p.x>908 && (p.y<96 || p.y>H-96)){
             aim[1]={794,M+(p.y-M)*.43f};
             return;
         }
         if(f.held(1)>=0){
-            aim[1]={710,f.side[0].p.y>M?150.f:360.f};
-            if(holdLeft[1]<120)launch(1,f.held(1));
-        }else if(adapt.enabled)adaptiveSkill(d);
-        else if(b && aiSkill<=0 && randN(100)<3+b && cast(1,randN(2)))aiSkill=6.5f-.55f*b;
+            float open=f.side[0].p.y>M?-1.f:1.f;
+            if(b==maestro && std::abs(guardBias)>.22f)open=guardBias>0?-1.f:1.f;
+            // Khi tích lâu, nhắm ra xa hơn để độ cong kéo đĩa trở lại miệng gôn.
+            float offset=14+38*clamp(s.fx[CurveShot]/life[CurveShot],0.f,1.f);
+            aim[1]={710,M+open*offset};
+            float held=(holdSteps-holdLeft[1])*dt;
+            float wait=b==maestro && std::abs(f.side[0].p.y-M)<45?.86f:.32f;
+            if(b==maestro && f.side[0].fx[1]>0)wait=2.1f;
+            if(held>wait &&
+                (std::abs(s.p.y-aim[1].y)<16 || held>1.1f))launch(1,f.held(1));
+        }else if(cfg.powers() && aiSkill<=0 && !botFollow){
+            int q=gear[1].skill[0],e=gear[1].skill[1];
+            // Tích Curve Shot từ trước, để dành nộ cho nhịp bắt hoặc trả tiếp theo.
+            if((q==CurveShot || e==CurveShot) && !s.fx[CurveShot] && d.p.x<500 &&
+               s.charge>=cost[q]+cost[e] && randN(100)<65*level)cast(1,q==CurveShot?0:1);
+            bool wide=d.v.x<0 && std::abs(p.y-p.x*d.v.y/d.v.x-f.gate())>f.gap()-f.radius();
+            if(b==reaper && d.owner==1 && p.x>570 && d.v.x<0 && (d.v.x>-740 || wide) &&
+               (q==Flash || e==Flash) && s.charge>=cost[Flash] && !s.fx[Flash] && randN(100)<80*level){
+                float saved=aim[1].y;
+                aim[1].y=f.side[0].p.y>M?80.f:H-80;
+                if(cast(1,q==Flash?0:1)){
+                    if(q==Dash || e==Dash)cast(1,q==Dash?0:1);
+                    aiSkill=1;
+                }
+                aim[1].y=saved;
+            }else adaptiveSkill(d);
+        }
     }
     static V bound(V v,int i,float edge){
         return {clamp(v.x,i?500+R:R,i?W-R:500-R),clamp(v.y,R+edge,H-R-edge)};
+    }
+    static V padBound(const Frame& frame,V v,int i,float edge,bool serve=false){
+        auto& s=frame.side[i];
+        v=bound(v,i,edge);
+        float r=s.radiusAt(v.x);
+        v.x=clamp(v.x,i?500+r:r,i?W-r:500-r);
+        v.y=clamp(v.y,r+edge,H-edge-r);
+        // Cả mép vợt phải ở ngoài vòng giữa. Chừa chỗ cho hai đĩa phụ khi giao.
+        if(serve || frame.serveGuard>0)for(int j=0;j<frame.count;++j){
+            float y=M+(j==0?0:j==1?-98:98);
+            float gap=r+(j==0?centerRadius:frame.radius()+28);
+            float span=std::sqrt(std::max(0.f,gap*gap-(v.y-y)*(v.y-y)));
+            v.x=i?std::max(v.x,W/2+span):std::min(v.x,W/2-span);
+        }
+        return v;
     }
     void move(int i,int remaining){
         auto& s=f.side[i];float edge=f.edge(table().map());
         previous[i]=s.p;
         for(int k=0;k<skillCount;++k){
             float& x=s.fx[k];
+            if(k==PowerShot || k==Magnet || k==Frost)continue;
             if(k==CurveShot && x>0)x=x+dt>=life[k]-dt*.5f?life[k]:x+dt;
             else x=std::max(0.f,x-dt);
         }
-        V target=bound(aim[i],i,edge);
-        if(f.held(i)>=0)target=carrying(target,i,f.radius());
+        V target=padBound(f,aim[i],i,edge,phase==Serve);
+        if(f.held(i)>=0)target=carrying(target,i,f.radius(),s.radiusAt(target.x));
         if(s.pass>=0){
             auto& d=f.puck[s.pass];
             float dir=i?-1.f:1.f;
@@ -481,7 +786,7 @@ struct Match{
         if(s.landing){
             s.landing&=(1<<f.count)-1;
             for(int j=0;j<f.count;++j)
-                if((f.puck[j].p-s.p).len()>R+f.radius()+1)s.landing&=~(1<<j);
+                if((f.puck[j].p-s.p).len()>s.radius()+f.radius()+1)s.landing&=~(1<<j);
         }
         if(s.blink>0){
             // Về đúng vị trí chuột mới nhất mà không quét vợt qua đường về.
@@ -489,38 +794,48 @@ struct Match{
                 s.p=target;
                 // Khi trở về trùng đĩa khác, chờ tách hẳn trước khi tính va chạm với đĩa đó.
                 for(int j=0;j<f.count;++j)
-                    if((f.puck[j].p-target).len()<R+f.radius())s.landing|=1<<j;
-            }else s.p=bound(s.p,i,edge);
+                    if((f.puck[j].p-target).len()<s.radius()+f.radius())s.landing|=1<<j;
+            }else s.p=padBound(f,s.p,i,edge);
             previous[i]=s.p;s.v={};return;
         }
         // Nhường đúng một hành lang thoát đĩa. Vẫn cho phép rê dọc theo thành.
         auto& block=release[i];
         if((block.time-=dt)>0){
-            float space=R+2*f.radius()+10;
+            float space=s.radius()+2*f.radius()+10;
             if(block.rail==1)target.y=std::max(target.y,edge+space);
             if(block.rail==2)target.y=std::min(target.y,H-edge-space);
             if(block.rail==3)target.x=std::max(target.x,space);
             if(block.rail==4)target.x=std::min(target.x,W-space);
         }
-        constexpr float pace[]={315,495,600,588,710,803};
         bool bot=solo && i==1;
         if(bot){
-            float speed=pace[cfg.bot]*(1+.25f*adapt.form);
-            s.v=((target-s.p)*(1/dt)).cap(speed*(s.fx[7]>0?1.45f:1));
+            float speed=(350+965*adapt.level())*(cfg.bot==reaper?1.06f:cfg.bot==0?.92f:1.f);
+            s.v=((target-s.p)*(1/dt)).cap(speed*(s.fx[7]>0?1.45f:1)*(s.enraged()?1.1f:1.f));
             s.p=s.p+s.v*dt;
         }else{
             // Nội suy trong chính khung hình này. Tách lực truyền cho đĩa khỏi quãng rê.
             V delta=(target-s.p)*(1.f/remaining);
-            float limit=s.fx[7]>0?1550*1.45f:1550.f;
+            float limit=(s.fx[7]>0?1550*1.45f:1550.f)*(s.enraged()?1.1f:1.f);
             s.v=(delta*(1/dt)).cap(limit);
             s.p=remaining==1?target:s.p+delta;
         }
-        s.p.y=clamp(s.p.y,R+edge,H-edge-R);
+        s.p=padBound(f,s.p,i,edge,phase==Serve);
     }
-    void point(int i){
+    void point(int i,bool ownGoal=false){
         scorer=i;phase=Goal;timer=.72f;f.side[i].score++;
+        for(auto& s:f.side)if(s.fx[Frost]>0)endFrost(s);
+        refreshFrost();
         adapt.observe(i==0?1.f:-1.f,i==0?.29f:.37f);
-        f.side[1-i].charge=std::min(100.f,f.side[1-i].charge+23);
+        auto& loser=f.side[1-i];
+        for(auto& s:f.side){
+            s.reserve=0;s.layers=0;
+            if(s.passive!=Payback)continue;
+            if(s.pay==1){s.pay=-3;s.charge=std::min(s.charge,100.f);}
+            else if(s.pay<0)++s.pay;
+        }
+        loser.gain(23+(loser.passive==Insurance && !ownGoal?20:0));
+        if(loser.passive==Payback && !loser.pay && f.side[i].score<cfg.limit())loser.pay=1;
+        loser.reserve=0;
         f.sound(4,{i?0:W,f.gate()});
     }
     void after(){
@@ -559,6 +874,10 @@ struct Match{
     }
     // Mỗi đĩa giữ riêng mức tốc đã tích. Chỉ tính một lần khi vợt tì sát hoặc đĩa chạm cả hai cạnh góc.
     void bank(Disc& d,float edge){
+        if(d.owner>=0 && f.side[d.owner].passive==BankMaster && d.banks<2){
+            ++d.banks;
+            if(d.v.len()<f.baseCeiling(d))d.v=(d.v*1.08f).cap(f.baseCeiling(d));
+        }
         if(!cfg.tempo || f.time-d.lastBank<.08f)return;
         d.lastBank=f.time;
         float x=std::min(d.p.x,W-d.p.x)-f.radius(),y=std::min(d.p.y,H-d.p.y)-edge;
@@ -569,15 +888,16 @@ struct Match{
     // Tìm va chạm sớm nhất theo chuyển động tương đối, kể cả khi điểm cuối đã qua hẳn đĩa.
     struct Touch{int disc=-1;float time=1;V normal{};};
     Touch touch[2];
-    static Touch firstTouch(const Frame& frame,V from,V to,float elapsed,int ignore=0){
+    static Touch firstTouch(const Frame& frame,V from,V to,float elapsed,int ignore=0,int side=-1){
         Touch hit;
-        float radius=R+frame.radius();
+        float radius=(side<0?R:frame.side[side].radiusAt(from.x))+frame.radius();
+        float growth=side<0?0:frame.side[side].radiusAt(to.x)+frame.radius()-radius;
         for(int j=0;j<frame.count;++j){
             if(ignore & (1<<j))continue;
             auto& d=frame.puck[j];
             if(d.holder>=0)continue;
             V rel=d.p-from,travel=to-from-d.travel()*elapsed;
-            float a=travel.dot(travel),b=rel.dot(travel),c=rel.dot(rel)-radius*radius;
+            float a=travel.dot(travel)-growth*growth,b=rel.dot(travel)+radius*growth,c=rel.dot(rel)-radius*radius;
             if(a<1e-9f || b<=0)continue;
             float det=b*b-a*c;
             if(det<0)continue;
@@ -594,7 +914,7 @@ struct Match{
             if(s.ignoreMask() & (1<<j))continue;
             auto& d=f.puck[j];
             V rel=d.p-from;
-            float gap=rel.len()-R-f.radius();
+            float gap=rel.len()-s.radiusAt(from.x)-f.radius();
             // Khi đang tì, cho vợt đi theo đĩa hoặc trượt ngang. Tách ra rồi mới đánh bồi.
             if(gap>5 || (!d.ice && d.owner!=i))pressing[j][i]=false;
             if(!pressing[j][i])continue;
@@ -608,15 +928,15 @@ struct Match{
                 path=lateral.dot(lateral)<.01f*push*push?path*(advance/push):lateral+n*advance;
             }
         }
-        V to=bound(from+path,i,f.edge(table().map()));
-        touch[i]=firstTouch(f,from,to,dt,s.ignoreMask());
+        V to=padBound(f,from+path,i,f.edge(table().map()));
+        touch[i]=firstTouch(f,from,to,dt,s.ignoreMask(),i);
         s.p=from+(to-from)*touch[i].time;
     }
     void contact(Disc& d,int index,int i,float r){
         if(d.preview && d.owner==i)return;
         if(f.side[i].ignoreMask() & (1<<index))return;
         Player& s=f.side[i];V delta=d.p-s.p;
-        const float reach=r+R;
+        const float reach=r+s.radius();
         bool hit=touch[i].disc==index;
         if(!hit && delta.dot(delta)>=reach*reach)return;
         V n=hit?touch[i].normal:delta.unit();
@@ -624,13 +944,14 @@ struct Match{
         float strike=(before-s.v).dot(n);
         if(d.ice){
             // Băng cố định tâm đĩa. Chỉ cú đánh mới thay đổi tổng véc-tơ, không cộng lực khi tì.
-            if(delta.len()<reach)s.p=bound(d.p-n*reach,i,f.edge(table().map()));
+            if(delta.len()<reach)s.p=padBound(f,d.p-n*reach,i,f.edge(table().map()));
             if(strike>=0 || pressing[index][i])return;
             pressing[index][i]=true;
             float force=clamp(-strike*.85f,200.f,1450.f);
-            if(s.fx[0]>0){force*=1.8f;s.fx[0]=0;}
+            force*=takePower(i,d);
+            d.launchLimit=0;d.frostBoost=-1;
             d.stored=d.stored+n*force;
-            d.iceStriker=d.owner=i;
+            d.iceStriker=d.owner=i;d.banks=d.entry=0;
             f.sound(2,d.p,clamp(force/1250,.25f,1.f));
             return;
         }
@@ -642,7 +963,7 @@ struct Match{
         pressing[index][i]=true;
         float incoming=d.v.len();
         bool frosted=d.slow>=0;
-        d.slow=-1;d.clearCurve();
+        d.launchLimit=0;d.frostBoost=-1;d.clearCurve();
         V tangent{-n.y,n.x};
         d.spin=clamp(s.v.dot(tangent)*.0012f,-1.4f,1.4f);
         bool save=(i?d.v.x:-d.v.x)>190 && (i?s.p.x>785:s.p.x<215);
@@ -651,8 +972,8 @@ struct Match{
         d.v=(before-n*(1.93f*strike)+tangent*(s.v.dot(tangent)*.14f))*(1/boost);
         if(solo && i==1){
             // Giới hạn riêng lực trả bóng của máy, giữ nguyên vật lý đánh của người chơi.
-            constexpr float power[]={435,615,795,756,885,980};
-            d.v=(d.v*.77f).cap(power[cfg.bot]*(1+.13f*adapt.form));
+            float level=adapt.level();
+            d.v=(d.v*(.64f+.36f*level)).cap((470+1030*level)*(cfg.bot==reaper?1.06f:1.f));
             d.spin*=.58f;
         }
         if(d.v.len()<1)d.v=n;
@@ -660,20 +981,37 @@ struct Match{
         if(cfg.tempo){
             float swing=clamp(s.v.dot(n)/1550,0.f,1.f);
             float start=std::max({serveSpeed,d.momentum,incoming});
-            d.momentum=std::min(s.fury?rageSpeed:maxSpeed,start+115+90*swing);
+            // Power Shot nhân lực trước khi xét trần, kể cả ở chế độ Động năng.
+            float next=start+115+90*swing;
+            d.momentum=s.fx[PowerShot]>0?next:std::min(f.ceiling(d,i),next);
             d.lastHit=f.time;
             d.v=d.v.unit()*d.momentum;
         }
+        bool returned=d.owner!=i;
+        bool precise=returned && s.passive==Precision && (i?-n.x:n.x)>=.966f;
+        if(precise)d.spin*=.4f;
+        if(returned && s.passive==Momentum && s.layers<5)++s.layers;
+        if(s.enraged())d.v=d.v*1.2f;
+        if(s.layers)d.v=d.v*(1+.03f*s.layers);
         boostHit(i,d);
         if(d.v.len()<280)d.v=n*280;
+        if(returned && s.parry>0 && d.v.len()<f.baseCeiling(d,i))
+            d.v=(d.v*1.01f).cap(f.baseCeiling(d,i));
+        if(cfg.tempo && d.power>0)d.momentum=d.v.len();
         startCurve(i,d);
         if(d.owner!=i){
             d.owner=i;++s.hits;++f.rally;
             if(i==0)adapt.returned(f.time,incoming,d.v.len(),save,f.rally);
             if(save)++s.saves;
             f.record=std::max(f.record,f.rally);
-            s.charge=std::min(100.f,s.charge+13+(save?13:0)+(f.rally>4?5:0));
+            float reward=13+(save?13:0)+(f.rally>4?5:0);
+            if(s.passive==LastStand && f.side[1-i].score==cfg.limit()-1 && s.score<cfg.limit()-1)reward*=1.5f;
+            if(precise)reward+=8;
+            if(s.passive==QuickDraw && (i?-d.entry:d.entry)>0)reward+=12;
+            if(s.parry>0){s.parry=-parryHit;reward+=15;}
+            s.gain(reward);
         }
+        d.banks=d.entry=0;
         // Chỉ đi phần thời gian còn lại với vận tốc mới, không dịch đĩa đến cuối cú rê.
         if(hit)d.p=d.p+(d.travel()-before)*(dt*(1-touch[i].time));
         if((d.p-s.p).len()<reach)d.p=s.p+n*(reach+.001f);
@@ -687,7 +1025,7 @@ struct Match{
         if(s.ignoreMask() & (1<<index))return;
         bool horizontal=d.p.y<=edge+.2f || d.p.y>=H-edge-.2f;
         bool vertical=d.p.x<=r+.2f || d.p.x>=W-r-.2f;
-        if(!(horizontal || vertical) || (d.p-s.p).len()>=r+R-.1f){
+        if(!(horizontal || vertical) || (d.p-s.p).len()>=r+s.radius()-.1f){
             pinch[index]=0;
             return;
         }
@@ -695,7 +1033,7 @@ struct Match{
         pinch[index]=0;
         int rail=horizontal?(d.p.y<M?1:2):(side?4:3);
         release[side]={rail,.24f};
-        float space=R+2*r+10,wall=edge-r;
+        float space=s.radius()+2*r+10,wall=edge-r;
         if(rail==1)s.p.y=wall+space;
         if(rail==2)s.p.y=H-wall-space;
         if(rail==3)s.p.x=space;
@@ -706,10 +1044,10 @@ struct Match{
         d.spin=0;s.v={};
     }
     void accelerate(Disc& d){
+        frostZone(d);
         if(d.preview)return;
         int map=table().map();
         d.warp=std::max(0.f,d.warp-dt);
-        if(d.slow>=0 && (f.side[d.slow].fx[Frost]<=0 || (d.slow?d.v.x:-d.v.x)<=0))d.slow=-1;
         // Tính góc theo quãng đường để Dash không làm thay đổi độ cong.
         if(d.arcLeft>0){
             float step=std::min(d.arcLeft,d.travel().len()*dt);
@@ -725,6 +1063,16 @@ struct Match{
         d.spin*=.995f;
         // Chỉ giảm tốc dịch chuyển, không bào mòn vận tốc gốc trong lúc hãm.
         d.v=d.v.cap(f.ceiling(d))*(d.slow>=0?1.f:map==2?.99995f:.99953f);
+    }
+    static void countdown(float& seconds){
+        seconds=std::max(0,int(std::round(seconds/dt))-1)*dt;
+    }
+    void finishFlight(Disc& d,bool flew=true){
+        // Chỉ trừ thời gian nếu đĩa đã bay với Power Shot từ đầu bước vật lý.
+        if(flew && d.power>0 && !d.ice && !d.preview && d.holder<0)--d.power;
+        float cap=f.ceiling(d);
+        d.v=d.v.cap(cap);d.momentum=std::min(d.momentum,cap);
+        frostZone(d);
     }
     void clearGhosts(int i){
         f.ghost[2*i]={};f.ghost[2*i+1]={};f.source[i]=-1;
@@ -743,20 +1091,32 @@ struct Match{
                     // Quét chuyển động tương đối để vợt lướt nhanh vẫn phá được bóng ảo.
                     V start=g.p-previous[i],delta=g.travel()*dt-(f.side[i].p-previous[i]);
                     float u=clamp(-start.dot(delta)/std::max(.0001f,delta.dot(delta)),0.f,1.f);
-                    if((start+delta*u).len()<=R+f.radius() && (i!=side || u>0))hit=true;
+                    if((start+delta*u).len()<=f.side[i].radius()+f.radius() && (i!=side || u>0))hit=true;
                 }
                 if(hit){g={};continue;}
                 play(g,-1);
+                finishFlight(g);
                 if(g.dash)--g.dash;
             }
             if(f.ghost[2*side].owner<0 && f.ghost[2*side+1].owner<0)clearGhosts(side);
         }
     }
+    void wallFactor(Disc& d,float factor)const{
+        // Giữ nguyên phần vượt trần của cú sút nhưng không nhân lặp phần này mỗi lần nảy.
+        if(d.power>0 && factor>1){
+            d.v=d.v+d.v.cap(f.baseCeiling(d))*(factor-1);
+        }else d.v=d.v*factor;
+    }
     void play(Disc& d,int index){
         if(d.holder>=0)return;
         bool real=index>=0;
         int map=table().map();float r=f.radius(),edge=f.edge(map)+r;
+        float startX=d.p.x;
         d.p=d.p+d.travel()*dt;
+        if(d.entry)d.entry+=d.entry<0?1:-1;
+        if(startX>=500 && d.p.x<500)d.entry=60;
+        if(startX<=500 && d.p.x>500)d.entry=-60;
+        frostZone(d);
         if(real)for(int i:{0,1})contact(d,index,i,r);
         if(d.ice)return;
         if(map==4 || map==5 || map==7 || map==8){
@@ -781,7 +1141,7 @@ struct Match{
             d.p.y=top?edge:H-edge;
             if((top?d.v.y:-d.v.y)<0){
                 float factor=f.event==4?1.27f:map==1 && std::abs(d.p.x-500)<263?1.31f:.985f;
-                d.v.y*=-1;d.v=d.v*factor;bank(d,edge);d.spin*=-.58f;d.turn=-d.turn;
+                d.v.y*=-1;wallFactor(d,factor);bank(d,edge);d.spin*=-.58f;d.turn=-d.turn;
                 if(real)f.sound(1,d.p,.6f);
             }
         }
@@ -792,7 +1152,9 @@ struct Match{
             if(std::abs(d.p.y-f.gate())<f.gap()-r*.3f && f.side[side].fx[1]<=0){
                 if(!real){d={};return;}
                 auto& defender=f.side[side];
-                if(d.owner!=side || !defender.fury || !defender.guard){point(1-side);return;}
+                if(d.owner!=side || !defender.fury || !defender.guard){
+                    d.p.x=side?W-r:r;point(1-side,d.owner==side);return;
+                }
                 // Không đặt lại đĩa hoặc cộng lực nảy thành khi khiên cứu phản lưới.
                 defender.guard=0;defender.brokeAt=f.time;
                 d.p.x=side?W-r:r;d.v.x=std::abs(d.v.x)*(side?-1.f:1.f);
@@ -801,7 +1163,7 @@ struct Match{
             d.p.x=side?W-r:r;
             if((side?d.v.x:-d.v.x)>0){
                 d.v.x*=-1;d.spin*=-.6f;d.turn=-d.turn;if(real)f.sound(1,d.p,.6f);
-                if(f.event==4)d.v=d.v*1.25f;
+                if(f.event==4)wallFactor(d,1.25f);
                 bank(d,edge);
             }
         }
@@ -810,20 +1172,28 @@ struct Match{
         d.v=d.v.cap(f.ceiling(d));
     }
     // Mô phỏng riêng trên bản sao sân. Không đoán trước thao tác của vợt hay đĩa khác.
-    static std::vector<V> forecast(const Frame& scene,Config table,Disc d,int viewer){
+    static std::vector<V> forecast(const Frame& scene,Config table,Disc d,int viewer,bool oracle=false){
         std::vector<V> path;
-        if(!d.preview)return path;
-        bool full=d.owner==viewer;
+        if(oracle){
+            if(viewer<0 || viewer>1 || scene.side[viewer].passive!=Oracle || std::fmod(scene.time,3.f)<2 ||
+               d.ice || d.holder>=0)return path;
+        }else if(!d.preview)return path;
+        bool full=oracle || d.owner==viewer;
         Match sim;sim.f=scene;sim.cfg=table;sim.phase=Live;
         for(auto& s:sim.f.side)s.score=0;
         path.reserve(full?140:16);
         path.push_back(d.p);
         float distance=0;
-        for(int step=0;step<240*10;++step){
+        for(int step=0;step<(oracle?360:240*10);++step){
             V from=d.p;
             sim.f.time+=dt;
             sim.accelerate(d);
             sim.play(d,-2);
+            for(auto& s:sim.f.side){
+                tickFrost(s);
+                if(s.fury)--s.fury;
+            }
+            sim.finishFlight(d);
             if(d.preview)--d.preview;
             else if(d.dash)--d.dash;
             auto delta=d.p-from;
@@ -841,6 +1211,8 @@ struct Match{
     }
     void step(int remaining=1){
         if(phase==Over)return;
+        // Khoảng nghỉ vẫn chạy trong lúc báo bàn và chờ giao đĩa.
+        if(phase!=Live)for(auto& s:f.side)if(s.frostCooldown>0)--s.frostCooldown;
         if(phase==Goal || phase==Replay){
             timer-=dt;
             if(timer<=0){
@@ -852,26 +1224,50 @@ struct Match{
         if(solo)ai();
         for(int i:{0,1})move(i,remaining);
         if(phase==Serve){
-            // Chặn vợt ở mép đĩa trong thời gian đếm ngược, chưa truyền lực khi chưa giao.
-            for(int i:{0,1}){
-                V from=previous[i],to=f.side[i].p;
-                f.side[i].p=from+(to-from)*firstTouch(f,from,to,0).time;
-            }
+            for(auto& s:f.side)s.v={};
             if((timer-=dt)<=0){
                 phase=Live;
+                // Đợi 0,15 giây cho đĩa rời tâm trước khi thả giới hạn.
+                f.serveGuard=36;
                 int dir=scorer<0?(randN(2)?1:-1):scorer? -1:1;
                 for(int i=0;i<f.count;++i)f.puck[i].v={dir*(i==1?-serveSpeed:serveSpeed),float(randN(278)-139)};
             }
             return;
         }
+        if(f.serveGuard>1)--f.serveGuard;
+        else if(f.serveGuard){
+            // Nếu cả hai vẫn ghì chuột ở tâm, không tự lao vợt vào kẹp đĩa khi hết đếm.
+            // Nhả ngay khi một người lùi ra hoặc đĩa đã thoát khu giao.
+            bool blocked=true;
+            for(int i:{0,1}){
+                V v=bound(aim[i],i,f.edge(table().map()));
+                float r=f.side[i].radiusAt(v.x);
+                bool close=false;
+                for(int j=0;j<f.count;++j){
+                    V center={500,M+(j==0?0.f:j==1?-98.f:98.f)};
+                    if((v-center).len()<=r+(j?f.radius()+28:centerRadius)+1)close=true;
+                }
+                if(!close)blocked=false;
+            }
+            bool inServeZone=false;
+            for(int j=0;j<f.count;++j)
+                if(std::abs(f.puck[j].p.x-500)<centerRadius+f.radius())inServeZone=true;
+            if(!blocked || !inServeZone)f.serveGuard=0;
+        }
         f.time+=dt;
         if(cfg.mode==2)chaos();
-        bool previewing[3]{};
-        for(int j=0;j<f.count;++j)previewing[j]=f.puck[j].preview>0;
+        bool previewing[3]{},carried[3]{};
+        int flyingPower[3]{};
+        for(int j=0;j<f.count;++j){
+            const auto& d=f.puck[j];
+            carried[j]=d.holder>=0;previewing[j]=d.preview>0;
+            if(!d.ice && !carried[j] && !previewing[j])flyingPower[j]=d.power;
+        }
         for(int i=0;i<f.count;++i)if(!f.puck[i].ice && f.puck[i].holder<0)accelerate(f.puck[i]);
+        for(int i:{0,1})attract(i,true);
         for(int i:{0,1})resolvePad(i);
         for(int i:{0,1})if(int j=f.held(i);j>=0){
-            f.side[i].p=carrying(f.side[i].p,i,f.radius());
+            f.side[i].p=carrying(f.side[i].p,i,f.radius(),f.side[i].radius());
             f.puck[j].p=socketPos(f,i);
         }
         illusions();
@@ -906,6 +1302,7 @@ struct Match{
                 continue;
             }
             if(p.holder>=0){
+                if(!carried[i])continue;
                 int side=p.holder;
                 vertical[i]=0;
                 f.side[side].fx[Magnet]=(--holdLeft[side])*dt;
@@ -928,17 +1325,20 @@ struct Match{
             if(p.v.len()>.01f && std::abs(p.v.x)<65)vertical[i]+=dt;
             else vertical[i]=0;
             if(vertical[i]>2.4f)p.v.x+=std::copysign(180*dt,p.v.x);
-            p.v=p.v.cap(f.ceiling(p));
         }
-        for(int side:{0,1})if(f.side[side].fx[Frost]>0){
-            bool active=false;
-            for(int j=0;j<7;++j)if(auto d=f.visible(j);d && d->slow==side)active=true;
-            if(!active)f.side[side].fx[Frost]=0;
+        for(int i:{0,1}){
+            auto& s=f.side[i];
+            if(s.fury){
+                s.fx[Overdrive]=(--s.fury)*dt;
+                if(!s.fury)s.guard=0;
+            }
+            countdown(s.fx[PowerShot]);
+            s.advance();
+            tickFrost(s);
+            if(!s.magnetWaiting && f.held(i)<0)countdown(s.fx[Magnet]);
         }
-        for(auto& s:f.side)if(s.fury){
-            s.fx[Overdrive]=(--s.fury)*dt;
-            if(!s.fury)s.guard=0;
-        }
+        for(int j=0;j<f.count;++j)finishFlight(f.puck[j],flyingPower[j]==f.puck[j].power);
+        for(auto& g:f.ghost)if(g.owner>=0)frostZone(g);
     }
 };
 }

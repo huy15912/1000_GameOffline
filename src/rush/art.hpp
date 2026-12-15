@@ -12,6 +12,13 @@ inline Color tone(Color a,Color b,float k){
     auto ch=[&](int i){return unsigned(((a>>i)&255)*(1-k)+((b>>i)&255)*k+.5f)<<i;};
     return ch(0)|ch(8)|ch(16);
 }
+// Giữ nguyên tọa độ mạng. Phép đối xứng này dùng được theo cả hai chiều.
+struct CourtView{
+    bool mirrored=false;
+    int side(int i)const{return mirrored?1-i:i;}
+    float x(float value)const{return mirrored?W-value:value;}
+    V direction(V v)const{return {mirrored?-v.x:v.x,v.y};}
+};
 struct Art{
     using Mat=D2D1::Matrix3x2F;
     ID2D1RenderTarget* rt=nullptr;
@@ -19,6 +26,8 @@ struct Art{
     ComPtr<ID2D1Factory> factory;
     ComPtr<ID2D1Bitmap> rink;
     int savedMap=-1,savedEvent=-2;
+    CourtView view;
+    bool savedMirror=false;
     float savedScale=0;
     float cx=672,cy=399,zoom=1.1f,pers=.00023f,tilt=.93f,yaw=0;
     void set(ID2D1RenderTarget* t){
@@ -26,19 +35,20 @@ struct Art{
         rt=t;rt->GetFactory(&factory);
         rt->CreateSolidColorBrush(D2D1::ColorF(0u),&b);
     }
-    void camera(float x,float y,float z,float pitch,float rot,float depth){
+    void camera(float x,float y,float z,float pitch,float rot,float depth,CourtView court={}){
+        view=court;
         cx=x;cy=y;zoom=z;tilt=pitch;yaw=rot;pers=depth;
     }
     float depth(float y)const{return zoom/(1-(y-M)*pers);}
     Point proj(V v,float z=0)const{
-        float x=v.x-500,y=v.y-M,k=std::cos(yaw),l=std::sin(yaw);
+        float x=view.x(v.x)-500,y=v.y-M,k=std::cos(yaw),l=std::sin(yaw);
         float dy=y*k+x*l,d=depth(dy+M);
         return {cx+(x*k-y*l)*d,cy+(dy*tilt-z*std::sqrt(1-tilt*tilt))*d};
     }
     V unproj(Point p)const{
         float y=(p.y-cy)/(zoom*tilt+pers*(p.y-cy));
         float x=(p.x-cx)/depth(y+M),k=std::cos(yaw),l=std::sin(yaw);
-        return {500+x*k+y*l,M+y*k-x*l};
+        return {view.x(500+x*k+y*l),M+y*k-x*l};
     }
     ID2D1Brush* pen(Color c,float a=1){
         b->SetColor(D2D1::ColorF(c,clamp(a,0.f,1.f)));return b.Get();
@@ -70,14 +80,14 @@ struct Art{
         shape({proj({l+h,t},z),proj({r-h,t},z),proj({r,t+h},z),proj({r,d-h},z),
             proj({r-h,d},z),proj({l+h,d},z),proj({l,d-h},z),proj({l,t+h},z)},c,a);
     }
-    void striker(V v,Color c,int skin,float charge,float height=0){
+    void striker(V v,Color c,int skin,float charge,float height=0,float scale=1){
         auto dk=tone(c,base,.74f);
-        disc(v,44,0x03060c,.7f,-11);
+        disc(v,44*scale,0x03060c,.7f,-11);
         glow(proj(v),77,c,.34f,tilt);
-        for(int z=0;z<14;z+=3)disc(v,37,dk,1,z+height);
-        loop(v,36,c,3,1,5+height);
-        disc(v,36,c,1,14+height);disc(v,31,dk,1,15+height);
-        loop(v,33,white,1.4f,.8f,15+height);
+        for(int z=0;z<14;z+=3)disc(v,37*scale,dk,1,z+height);
+        loop(v,36*scale,c,3,1,5+height);
+        disc(v,36*scale,c,1,14+height);disc(v,31*scale,dk,1,15+height);
+        loop(v,33*scale,white,1.4f,.8f,15+height);
         for(int z=16;z<39;z+=3)disc(v,20,tone(dk,c,(z-16)/31.f),1,z+height);
         disc(v,20,c,1,39+height);loop(v,19,white,1.6f,.85f,39+height);
         disc(v,14,tone(c,base,.44f),1,40+height);
@@ -100,17 +110,17 @@ struct Art{
     // Phần kính và khung bàn được dựng một lần ở độ phân giải cửa sổ.
     void board(int map,const Frame& f,float t,float cacheScale=0){
         if(cacheScale>0 && f.event!=6){
-            if(!rink || savedMap!=map || savedEvent!=f.event || cacheScale!=savedScale){
+            if(!rink || savedMap!=map || savedEvent!=f.event || cacheScale!=savedScale || savedMirror!=view.mirrored){
                 rink.Reset();
                 ComPtr<ID2D1BitmapRenderTarget> layer;
                 auto dim=D2D1::SizeF(1360,800);
                 auto pixels=D2D1::SizeU(UINT32(1360*cacheScale+.5f),UINT32(800*cacheScale+.5f));
                 if(SUCCEEDED(rt->CreateCompatibleRenderTarget(dim,pixels,&layer))){
-                    Art still;still.set(layer.Get());still.camera(680,cy,zoom,tilt,yaw,pers);
+                    Art still;still.set(layer.Get());still.camera(680,cy,zoom,tilt,yaw,pers,view);
                     layer->BeginDraw();layer->Clear(D2D1::ColorF(0u,0.f));
                     still.glass(map,f,0);
                     if(SUCCEEDED(layer->EndDraw()))layer->GetBitmap(&rink);
-                    savedMap=map;savedScale=cacheScale;savedEvent=f.event;
+                    savedMap=map;savedScale=cacheScale;savedEvent=f.event;savedMirror=view.mirrored;
                 }
             }
             if(rink)rt->DrawBitmap(rink.Get(),box(cx-680,0,1360,800));
@@ -144,7 +154,7 @@ struct Art{
         }
         for(int i=0;i<28;++i)for(int j=0;j<14;++j)disc({27.f+i*35,27.f+j*35},1.13f,marks,.24f*alpha);
         for(int j=0;j<24;++j)bar({500.f,5+j*21.f},{500.f,17+j*21.f},marks,2,.6f*alpha);
-        loop({500,M},90,marks,2.5f,.55f*alpha);loop({500,M},80,marks,1,.3f*alpha);
+        loop({500,M},centerRadius,marks,2.5f,.55f*alpha);loop({500,M},80,marks,1,.3f*alpha);
         loop({500,M},24,marks,2,.45f*alpha);
         // Mép nhôm, dải đèn và phản xạ mặt kính.
         for(int i:{0,1}){

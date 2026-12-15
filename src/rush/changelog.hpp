@@ -1,0 +1,156 @@
+#pragma once
+#include "identity.hpp"
+
+namespace rush {
+// Mỗi mục vừa một trang. Ghi rõ nguồn phiên bản cho hai đợt phát hành cùng PixelDeck.
+struct ChangeItem {const wchar_t *title,*first,*second;};
+struct ChangePage {
+    int version;
+    const wchar_t *tab,*title;
+    ChangeItem items[4];
+};
+inline constexpr ChangePage changes[]={
+    {20500,L"Điểm mới",L"Reaper và bảng đấu mới",{
+        {L"Reaper biết tận dụng góc trống",
+         L"Reaper canh điểm đón và dùng Flash đánh bồi cả khi cú trước đi chệch gôn.",
+         L"Muốn thử sức tối đa, chọn Reaper mức 5 và tắt Thích nghi."},
+        {L"Bot xử lý tốt hơn khi đĩa lọt ra sau",
+         L"Bot tìm cách né đường đĩa để hạn chế tự đẩy vào gôn nhà.",
+         L"Ở mức 4 và 5, bot còn căn góc trả đĩa để phản công."},
+        {L"Nhìn nhanh kỹ năng của hai bên",
+         L"Hai biểu tượng cạnh tên sáng lên khi người chơi dùng chiêu.",
+         L"Thanh dưới nội tại cho biết hiệu ứng còn bao lâu hoặc khi nào hồi xong."},
+        {L"Gọn hơn ở mép sân",
+         L"Q/E và thanh nộ vẫn ở giữa. Bên trái là tên sân, bên phải là tốc độ đĩa.",
+         L"Nhấn Esc để xem chuỗi đánh trả và sân kế tiếp. Mở Changelog bằng F3."}
+    }},
+    {20400,L"Đấu với máy",L"Tự chọn đối thủ và độ khó",{
+        {L"Tám đối thủ với tám lối đánh",
+         L"Reaper áp sát và nối Flash với Dash. Maestro thích giữ đĩa bằng Magnet,",
+         L"chờ khiên hết rồi dùng Curve Shot đưa đĩa vào góc trống."},
+        {L"Chọn từ Chill đến Inferno",
+         L"Trong Single, nhấp vào đối thủ để xem cách đánh và bộ chiêu minh họa.",
+         L"Kéo thanh độ khó hoặc nhấn phím 1 đến 5. Esc hủy thay đổi."},
+        {L"Thích nghi theo từng trận",
+         L"Đỡ đĩa nhanh, giữ chuỗi và ghi bàn khiến bot tăng sức ép. Lọt lưới thì bot",
+         L"giảm nhịp. Mức này giữ qua các lần đổi sân và đặt lại khi đấu lại."},
+        {L"Mỗi trận một kèo",
+         L"Bạn có thể bốc ngẫu nhiên bot, độ khó hoặc cả hai khi vào trận.",
+         L"Bot đổi cặp kỹ năng giữa các trận và chọn chiêu theo lối đánh khi cấm/chọn."}
+    }},
+    {20400,L"Duel và cấm chọn",L"Cùng chơi bên trái, cùng chọn luật",{
+        {L"Góc nhìn riêng của khách",
+         L"Cả hai người chơi đều giữ gôn trái và tấn công sang phải.",
+         L"Khán giả thấy sân theo góc nhìn của chủ phòng."},
+        {L"Fair Play mặc định bật",
+         L"Phòng so phiên bản và mã băm của game. Khác bản chỉ được vào xem.",
+         L"Tắt Fair Play thì khách vẫn vào đấu được và thấy cảnh báo nếu khác bản."},
+        {L"Đổi trang bị trong phòng chờ",
+         L"Với luật Tự chọn, đổi Q/E và nội tại ngay trong sảnh. Chủ phòng có thể",
+         L"đổi sân, luật và nhịp độ. Cả hai cần sẵn sàng lại sau khi đổi luật."},
+        {L"Mỗi bên cấm 2 và chọn 2 kỹ năng",
+         L"A cấm, B chọn, B cấm, A chọn. Lặp lại một vòng. Mỗi lượt có 15 giây.",
+         L"Cuối cùng, đổi thứ tự Q/E và chọn nội tại. Single cũng hỗ trợ cấm/chọn."}
+    }},
+    {20400,L"Kỹ năng chủ động",L"Bắt đĩa, tăng tốc và phòng thủ",{
+        {L"Magnet  ·  45 nộ",
+         L"Bật trước khi giao đĩa. Đĩa về sân nhà mới bắt đầu tính 4 giây hút.",
+         L"Giữ tối đa 5 giây. Lực phóng giảm từ 160% xuống 80% và có thể vượt trần."},
+        {L"Power Shot  ·  45 nộ",
+         L"Cú đánh tiếp theo trong 6 giây nhân lực lên 1,8 lần và vượt trần trong 1 giây.",
+         L"Sau đó đĩa trở về trần hiện tại, kể cả khi người đánh đang dùng Overdrive."},
+        {L"Frost  ·  50 nộ và 5 nộ mỗi giây",
+         L"Trong tối đa 10 giây, mọi đĩa trên sân nhà bị giới hạn ở 1.000 px/s.",
+         L"Cạn nộ thì băng tan ngay. Phải chờ 2 giây mới bật lại được."},
+        {L"Khi đĩa rời vùng băng",
+         L"Đĩa lấy lại tốc độ gốc và được cộng tối đa 10% trong giới hạn tốc độ.",
+         L"Hiệu ứng áp dụng riêng cho từng đĩa, kể cả khi chơi Multi Puck."}
+    }},
+    {20400,L"Nội tại  ·  1/2",L"Chọn cách tích và tiêu nộ",{
+        {L"Spammer  /  Capacitor",
+         L"Spammer tăng sức chứa lên 150 nộ. Capacitor giữ tối đa 30 nộ dư,",
+         L"bù lại sau khi dùng kỹ năng. Phần dự trữ mất khi có bàn thắng."},
+        {L"Parry  /  Precision",
+         L"Nhấn Space hoặc chuột trái trong 0,3 giây trước cú đỡ để nhận 15 nộ và 1% tốc.",
+         L"Precision thưởng 8 nộ cho cú đỡ chính diện và giảm 60% xoáy do rê vợt."},
+        {L"Echo  /  Gambler",
+         L"Echo hoàn 15 nộ khi dùng hai chiêu khác nhau trong 1 giây, hồi sau 6 giây.",
+         L"Gambler có 25% cơ hội hoàn một nửa phí kích hoạt mỗi chiêu."},
+        {L"Quick Draw  /  Insurance",
+         L"Quick Draw thưởng 12 nộ nếu trả đĩa trong 0,25 giây đầu khi đĩa về sân.",
+         L"Insurance cho thêm 20 nộ khi thủng lưới, trừ pha tự phản lưới."}
+    }},
+    {20400,L"Nội tại  ·  2/2",L"Phản công và lật ngược tỉ số",{
+        {L"Payback",
+         L"Thua một ván, ván sau được trữ 200 nộ, nhận gấp đôi nộ và tăng trần tốc",
+         L"lên 2.000 px/s. Sau ván đó, Payback nghỉ 3 ván."},
+        {L"Momentum  /  Bank Master",
+         L"Momentum tăng 3% lực mỗi lần trả, tối đa 5 tầng. Dùng chiêu sẽ mất tầng.",
+         L"Bank Master tăng 8% tốc cho mỗi lần nảy trong hai lần đầu sau cú đánh."},
+        {L"Berserker  /  Last Stand",
+         L"Dưới 25 nộ, Berserker tăng 20% lực và 10% tốc độ vợt tối đa. Last Stand",
+         L"tăng 50% nộ khi chỉ đối thủ còn cách chiến thắng một bàn."},
+        {L"Oracle  /  Juggernaut",
+         L"Cứ 3 giây, Oracle cho bạn 1 giây nhìn trước đường đĩa. Chỉ bạn thấy nét đứt.",
+         L"Juggernaut tăng 10% bán kính vợt khi lên cao. Lùi sát gôn thì vợt nhỏ lại."}
+    }},
+    {20400,L"Giao đĩa và thi đấu",L"Những thay đổi trên sân",{
+        {L"Giữ khoảng cách khi giao đĩa",
+         L"Khi đếm ngược, cả hai vợt phải ở ngoài vòng giữa và tránh hai đĩa phụ.",
+         L"Đĩa có 0,15 giây để rời tâm, tránh tăng tốc đột ngột khi hai bên cùng ép."},
+        {L"Xem tốc độ ở góc phải",
+         L"Tốc độ tính bằng px/s. Với Multi Puck, bạn thấy tốc độ của đĩa thật nhanh nhất.",
+         L"Đĩa bị đóng băng hoặc đang nằm trong Magnet có tốc độ bằng 0."},
+        {L"Theo dõi nội tại",
+         L"Thanh dưới tên nội tại vơi dần khi hiệu ứng đang chạy và đầy dần khi hồi.",
+         L"Payback tính theo ván. Parry, Echo và Oracle tính theo thời gian."},
+        {L"Trang bị trước trận",
+         L"Chọn một trong 15 nội tại. Đối thủ chỉ biết lựa chọn của bạn khi vào trận.",
+         L"Classic và One Shot tắt cả kỹ năng chủ động lẫn nội tại."}
+    }},
+    {20101,L"Combo và kết nối",L"Đánh bồi và phối hợp kỹ năng",{
+        {L"Ice Lock kết hợp Curve Shot",
+         L"Đóng băng đĩa, bật Curve Shot rồi đánh về phía đối thủ. Khi băng tan,",
+         L"đĩa bay cong nếu bạn chạm cuối và tổng lực hướng sang sân bên kia."},
+        {L"Flash dùng được cả khi tấn công",
+         L"Đón đĩa đang lao về hoặc đánh bồi trước khi đĩa qua vạch giữa sân.",
+         L"Vợt trở về con trỏ sau 0,1 giây. Không có điểm đáp hợp lệ sẽ không mất nộ."},
+        {L"Khách LAN thấy phản hồi sớm hơn",
+         L"Máy khách dự đoán chuyển động của đĩa và va chạm theo thao tác vừa nhận.",
+         L"Chủ phòng vẫn xác nhận diễn biến và điểm số."},
+        {L"Canh thời điểm ra chiêu",
+         L"Ô Flash báo Công hoặc Thủ. Trong Multi Puck, Flash ưu tiên cứu gôn.",
+         L"Với Ice Lock, vòng tím quanh băng cho biết cú xoáy đã sẵn sàng."}
+    }},
+    {20100,L"Bộ chiêu ban đầu",L"Những cách đổi nhịp trận đấu",{
+        {L"Curve Shot và Dash",
+         L"Tích xoáy tối đa 4 giây. Trong 0,3 giây xem đường bay, đối thủ chỉ thấy đoạn đầu.",
+         L"Bấm Dash trong lúc đó để đĩa tăng tốc 75% trong 0,25 giây khi phóng đi."},
+        {L"Ice Lock",
+         L"Đóng băng đĩa trong 3 giây. Mỗi cú đánh của hai bên đều cộng vào tổng lực.",
+         L"Nhả vợt rồi đánh bồi để tích lực hoặc đánh ngược để đảo hướng."},
+        {L"Illusion",
+         L"Tạo hai đĩa ảo sau khi đánh sang sân đối thủ. Chúng nảy tường và có thể",
+         L"đánh lừa cả bot. Chỉ đĩa thật mới ghi bàn."},
+        {L"Shield và Overdrive",
+         L"Shield chặn đĩa ở gôn nhà. Overdrive tăng lực 35% và nâng trần lên 2.400 px/s.",
+         L"Trong 4 giây đó, bạn được cứu một lần nếu tự đánh đĩa vào lưới nhà."}
+    }},
+    {20100,L"Ngày ra mắt",L"Puck Rush đến với PixelDeck",{
+        {L"Single và Duel",
+         L"Đấu máy khi chơi một mình hoặc tạo phòng LAN cho hai người và tối đa",
+         L"bốn khán giả. Có thể đặt mã phòng riêng và tìm phòng theo địa chỉ IP."},
+        {L"10 sân và 6 luật chơi",
+         L"Chọn Classic, Arcade, Chaos, Multi Puck, One Shot hoặc Survival.",
+         L"Cứ 3 bàn thắng của hai bên cộng lại, trận đấu chuyển sang sân kế tiếp."},
+        {L"Động năng và 10 kỹ năng",
+         L"Ở nhịp Động năng, đĩa tăng tốc qua từng cú đánh và mỗi lần nảy gần góc.",
+         L"Chọn hai kỹ năng cho Q/E. Giữ Shift trong bảng kỹ năng để đọc chi tiết."},
+        {L"Tùy chỉnh theo cách chơi",
+         L"Đổi màu vợt, vệt đĩa và hiệu ứng ghi bàn. Nhấn N để bật hoặc tắt bản đồ nhỏ.",
+         L"Mở Esc rồi kéo bản đồ đến vị trí muốn đặt. Nhấn R để bật hoặc tắt phát lại."}
+    }}
+};
+inline constexpr int changeCount=int(std::size(changes));
+static_assert(changes[0].version==gameVersion);
+}

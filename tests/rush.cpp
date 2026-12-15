@@ -2,7 +2,269 @@
 #include <cassert>
 #include <iostream>
 using namespace rush;
+static void multiPuckSkills(){
+    for(int side:{0,1})for(int tempo:{0,1}){
+        Match m;
+        Gear pair{{Magnet,Frost}};
+        auto begin=[&]{
+            m.begin({3,0,0,1,0,tempo},pair,pair,false);
+            m.phase=Live;m.f.side[side].charge=100;
+            assert(m.f.count==3);
+        };
+        auto& p=m.f.puck;auto& s=m.f.side[side];
+        float sign=side?-1.f:1.f;
+        begin();
+        // Hai đĩa ra cùng lúc, một đĩa đi ngược vào vùng băng ở làn giữa.
+        p[0]={{500-sign*2,95},{sign*1500,0}};
+        p[1]={{500+sign*2,M},{-sign*1410,0}};
+        p[2]={{500-sign*2,415},{sign*1700,0}};
+        assert(m.cast(side,1));
+        assert(p[0].slow==side && p[1].slow==-1 && p[2].slow==side);
+        m.step();
+        assert(p[0].slow==-1 && p[1].slow==side && p[2].slow==-1);
+        assert(std::abs(p[0].travel().len()-1650)<.1f);
+        assert(std::abs(p[1].travel().len()-1000)<.1f);
+        assert(std::abs(p[2].travel().len()-maxSpeed)<.1f);
+        // Trường hợp cả ba đĩa ở trên sân nhà, kể cả Dash và đĩa chậm.
+        for(int j=0;j<3;++j)p[j].p.x=500-sign*110;
+        p[0].dash=dashSteps;p[1].v={-sign*540,0};m.step();
+        assert(std::abs(p[1].travel().len()-540)<.1f);
+        for(auto& d:p)assert(d.slow==side && d.travel().len()<=1000.1f);
+        // Thay đổi thứ tự đĩa trong mảng để kiểm tra ưu tiên khoảng cách.
+        for(int nearest:{0,1,2}){
+            begin();
+            for(int j=0;j<3;++j)p[j]={{500+sign*85,110.f+j*145},{-sign*400,0}};
+            assert(m.cast(side,0) && s.magnetWaiting);
+            int upper=(nearest+1)%3,lower=(nearest+2)%3;
+            p[upper]={s.p+V{sign*107,-80},{-sign*320,0}};
+            p[lower]={s.p+V{sign*110,81},{-sign*400,0}};
+            p[nearest]={s.p+V{sign*95,0},{-sign*1000,0}};
+            m.step();
+            assert(!s.magnetWaiting && m.f.held(side)==nearest && m.holdLeft[side]==holdSteps);
+            assert(p[upper].holder<0 && p[lower].holder<0);
+            V first=p[upper].p,last=p[lower].p;
+            for(int k=0;k<12;++k)m.step();
+            assert((p[upper].p-first).len()>10 && (p[lower].p-last).len()>10);
+            assert(m.f.held(side)==nearest && m.cast(side,0));
+            assert(m.f.held(side)<0 && !s.fx[Magnet] && s.charge==55);
+            assert(p[nearest].v.x*sign>1500 && p[upper].v.x*sign<0 && p[lower].v.x*sign<0);
+            m.step();assert(m.f.held(side)<0);
+        }
+    }
+    std::cout<<"3 pucks: Frost crossings and Magnet nearest of 3, both sides and tempos PASS"<<std::endl;
+}
+static void powerShotTiming(){
+    Match m;
+    for(int i:{0,1})for(int tempo:{0,1}){
+        float sign=i?-1.f:1.f;
+        auto& d=m.f.puck[0];auto& pad=m.f.side[i];
+        for(int fury:{0,100,241,242,500}){
+            Gear kit{{PowerShot,Overdrive}};
+            m.begin({1,0,0,1,0,tempo},kit,kit,false);m.phase=Live;
+            pad.charge=100;pad.fury=fury;
+            d={pad.p+V{sign*57,0},{-sign*1700,0}};
+            assert(m.cast(i,0));m.step();
+            // Va chạm thật. Nhịp Động năng cộng 115 trước khi nhân Power Shot.
+            float base=tempo?1700*.99953f+115:1700*.99953f*.93f;
+            float expected=base*1.8f*(fury?1.35f:1.f);
+            assert(std::abs(d.v.x*sign-expected)<.1f && d.power==powerSteps && !pad.fx[PowerShot]);
+            if(tempo)assert(std::abs(d.momentum-expected)<.1f);
+            // Cho đĩa nảy ngoài miệng gôn, không chạm thêm vợt trong 1 giây.
+            d.p.y=75;
+            for(int step=1;step<powerSteps;++step)m.step();
+            assert(d.power==1 && d.v.len()>rageSpeed && m.phase==Live);
+            m.step();
+            float limit=fury>powerSteps+1?rageSpeed:maxSpeed;
+            assert(!d.power && std::abs(d.v.len()-limit)<.1f && d.momentum<=limit);
+            if(fury==242){m.step();assert(!pad.fury && d.v.len()<=maxSpeed+.1f);}
+        }
+        for(int skill:{IceLock,CurveShot}){
+            Gear kit{{PowerShot,skill}};
+            m.begin({1,0,0,1,0,tempo},kit,kit,false);m.phase=Live;
+            pad.charge=100;d={{500-sign*200,M},{-sign*160,0}};
+            assert(m.cast(i,0) && m.cast(i,1));
+            m.aim[i]={500-sign*60,M};m.step();
+            assert(!pad.fx[PowerShot] && d.power==powerSteps && (d.ice || d.preview));
+            m.aim[i]={i?878.f:122.f,M};
+            for(int k=0;k<iceSteps && (d.ice || d.preview);++k)m.step();
+            assert(!d.ice && !d.preview && d.power==powerSteps);
+            m.step();assert(d.power==powerSteps-1);
+        }
+        Gear kit{{PowerShot,Dash}};
+        m.begin({3,0,0,1,0,tempo},kit,kit,false);m.phase=Live;
+        assert(m.cast(i,0));
+        for(int k=0;k<1440;++k){
+            if(k==1439){
+                assert(pad.fx[PowerShot]>0);
+                m.f.puck[2]={pad.p+V{sign*57,0},{-sign*1400,0}};
+            }
+            m.step();
+        }
+        assert(!d.power && !m.f.puck[1].power && m.f.puck[2].power==powerSteps);
+    }
+    // Đánh thẳng giữa hai dải tăng tốc Neon Circuit suốt một giây.
+    for(int tempo:{0,1})for(int spring:{0,1}){
+        m.begin({1,1,0,1,0,tempo},{{PowerShot,Dash}},{},false);m.phase=Live;
+        if(spring)m.f.event=4;
+        auto& puck=m.f.puck[0];
+        puck={{500,20},{0,-3700}};puck.owner=0;
+        assert(m.cast(0,0));m.boostHit(0,puck);
+        float speed=puck.v.len();m.step();
+        assert(puck.v.len()>speed && puck.v.len()<speed+maxSpeed*.31f+166);
+        for(int tick=1;tick<powerSteps;++tick){
+            float before=puck.v.len();m.step();
+            assert(puck.v.len()<=before+maxSpeed*.31f+166 && m.phase==Live);
+        }
+        assert(!puck.power && puck.v.len()<=maxSpeed+.1f);
+    }
+    std::cout<<"Power Shot: real hits, cap expiry, Overdrive, Ice, Curve, Multi Puck and rails PASS"<<std::endl;
+}
+static void frostTiming(){
+    static_assert(cost[Frost]==50 && frostDrain==5 && frostRestSteps==480);
+    for(int side:{0,1})for(int mode:{1,3}){
+        Match m;
+        auto& s=m.f.side[side];
+        auto start=[&](int rage){
+            Gear g{{Frost,Overdrive}};
+            m.begin({mode},g,g,false);m.phase=Live;s.charge=float(rage);
+            for(int k=0;k<m.f.count;++k)m.f.puck[k]={{side?675.f:325.f,110.f+145*k},{}};
+        };
+        auto steps=[&](int n){while(n--)m.step();};
+        start(49);assert(!m.cast(side,0) && s.charge==49 && !s.frostCooldown);
+        start(50);assert(!m.cast(side,0) && s.charge==50 && !s.fx[Frost] && !s.frostCooldown);
+        start(100);assert(m.cast(side,0) && s.charge==50);
+        for(int second=1;second<=10;++second){
+            steps(239);
+            assert(s.charge==55-5*second && s.fx[Frost]>0);
+            for(int k=0;k<m.f.count;++k)assert(m.f.puck[k].slow==side);
+            m.step();
+            assert(s.charge==50-5*second);
+        }
+        assert(!s.fx[Frost] && s.frostCooldown==480);
+        s.charge=100;
+        steps(479);assert(!m.cast(side,0) && s.charge==100 && s.frostCooldown==1);
+        m.step();assert(m.cast(side,0) && s.charge==50 && !m.cast(side,1));
+        s.charge+=20;
+        // Overdrive giữ nguyên hiệu lực khi Frost hết nộ sớm.
+        assert(m.cast(side,1) && s.charge==5);
+        steps(239);assert(s.fx[Frost]>0 && s.charge==5);
+        m.step();assert(!s.fx[Frost] && s.frostCooldown==480 && s.charge==0 && s.fury==720);
+        for(int k=0;k<m.f.count;++k)assert(m.f.puck[k].slow<0);
+        start(100);assert(m.cast(side,0));s.charge+=15;assert(m.cast(side,1));
+        assert(!s.fx[Frost] && s.frostCooldown==480 && s.charge==0 && s.fury==960);
+        for(int k=0;k<m.f.count;++k)assert(m.f.puck[k].slow<0);
+        start(53);assert(m.cast(side,0));steps(240);
+        assert(s.charge==0 && !s.fx[Frost] && s.frostCooldown==480);
+        start(70);assert(m.cast(side,0));steps(960);
+        assert(s.charge==0 && !s.fx[Frost] && s.frostCooldown==480);
+        start(100);assert(m.cast(side,0));steps(241);m.point(side);
+        assert(!s.fx[Frost] && s.charge==45 && s.frostCooldown==480);
+        while(m.phase!=Live)m.step();
+        assert(!s.frostCooldown && s.charge==45);
+    }
+    std::cout<<"Frost cost, depletion, 2 s cooldown, Overdrive and serve PASS"<<std::endl;
+}
+static void passiveRules(){
+    Match m;auto& s=m.f.side[0];auto& d=m.f.puck[0];
+    auto begin=[&](int id){
+        Gear g{{PowerShot,CurveShot},0,0,0,id};
+        m.begin({1,0,0,3},g,{},false);m.phase=Live;
+        s.p=m.aim[0]={300,M};
+        d={{355,M},{-600,0}};d.owner=1;
+        m.touch[0]={};m.touch[1]={};
+    };
+    auto hit=[&]{
+        d.owner=1;d.v={-600,0};d.p={355,M};
+        m.pressing[0][0]=false;
+        m.contact(d,0,0,19);
+    };
+    begin(Spammer);s.gain(250);assert(s.charge==150 && s.capacity()==150);
+    begin(Parry);assert(m.tryParry(0) && !m.tryParry(0));hit();
+    assert(s.charge==78 && s.parry==-24 && std::abs(d.v.len()-563.58f)<.1f);
+    hit();assert(s.charge==91);
+    for(int k=0;k<24;++k)s.advance();
+    assert(m.tryParry(0));
+    for(int k=0;k<72;++k)s.advance();
+    assert(s.parry==-168 && !m.tryParry(0));
+    for(int k=0;k<168;++k)s.advance();
+    assert(m.tryParry(0));
+    begin(Gambler);
+    int refunds=0;
+    for(int k=0;k<200;++k){
+        s.charge=100;s.fx[PowerShot]=0;assert(m.cast(0,0));
+        assert(s.charge==55 || s.charge==77.5f);refunds+=s.charge==77.5f;
+    }
+    assert(refunds>20 && refunds<80);
+    begin(Momentum);for(int k=0;k<6;++k)hit();
+    assert(s.layers==5 && std::abs(d.v.len()-558*1.15f)<.1f);
+    assert(m.cast(0,0) && !s.layers);
+    begin(LastStand);m.f.side[1].score=8;hit();assert(s.charge==69.5f);
+    s.score=8;hit();assert(s.charge==82.5f);
+    begin(BankMaster);d.owner=0;d.v={1000,0};
+    for(int j=0;j<3;++j)m.bank(d,19);
+    assert(d.banks==2 && std::abs(d.v.len()-1166.4f)<.1f);
+    begin(Capacitor);s.gain(99);assert(s.reserve==30 && s.charge==100);
+    assert(m.cast(0,0) && s.charge==85 && !s.reserve);
+    s.gain(45);m.point(0);assert(!s.reserve);
+    begin(Precision);s.v={0,500};hit();
+    assert(s.charge==71 && std::abs(d.spin-.24f)<.001f);
+    begin(Berserker);s.charge=20;hit();assert(std::abs(d.v.len()-669.6f)<.1f && !s.enraged());
+    begin(QuickDraw);d.entry=1;hit();assert(s.charge==75 && !d.entry);
+    begin(QuickDraw);d={{501,M},{-550,0}};m.step();assert(d.entry==60);
+    for(int k=0;k<60;++k)m.step();
+    assert(d.entry==0);
+    begin(Insurance);m.point(1);assert(s.charge==93);
+    begin(Insurance);m.point(1,true);assert(s.charge==73);
+    begin(Echo);s.charge=100;assert(m.cast(0,0) && m.cast(0,1) && s.charge==35 && s.echo==1440);
+    begin(Payback);m.point(1);m.after();
+    assert(s.pay==1 && s.capacity()==200 && s.charge==73);
+    s.gain(30);assert(s.charge==133);s.gain(99);assert(s.charge==200);
+    assert(m.f.baseCeiling(d,0)==2000);s.fury=4;assert(m.f.baseCeiling(d,0)==2400);
+    m.point(1);m.after();assert(s.charge==100 && s.pay==-3 && s.capacity()==100);
+    for(int left=2;left>=0;--left){
+        assert(s.pay==-left-1);m.point(1);m.after();
+    }
+    assert(s.pay==1);
+    begin(Oracle);m.f.time=1;assert(Match::forecast(m.f,m.cfg,d,0,true).empty());
+    m.f.time=2;auto path=Match::forecast(m.f,m.cfg,d,0,true);
+    assert(path.size()>10 && Match::forecast(m.f,m.cfg,d,1,true).empty());
+    assert(Match::forecast(m.f,m.cfg,d,-1,true).empty());
+    m.split(1,0);for(int j:{2,3})assert(Match::forecast(m.f,m.cfg,m.f.ghost[j],0,true).size()>5);
+    m.f.time=3;assert(Match::forecast(m.f,m.cfg,d,0,true).empty());
+    begin(Juggernaut);
+    assert(s.radiusAt(55)==R && s.radiusAt(880)==R && s.radiusAt(300)==R*1.1f && s.radiusAt(700)==R*1.1f);
+    d.p.x=358;m.contact(d,0,0,19);assert(d.owner==0);
+    for(int mode:{0,4}){
+        Gear g;g.passive=Juggernaut;m.begin({mode},g,g,false);
+        assert(m.f.side[0].radius()==R && m.f.side[1].passive==-1);
+    }
+    std::cout<<"All 15 passives, timers, caps and Oracle visibility PASS"<<std::endl;
+}
+static void protectedServe(){
+    int worst=0;
+    for(int mode:{1,3})for(int passive:{Spammer,Juggernaut})for(int seed=0;seed<100;seed++){
+        Gear g;g.passive=passive;Match m;
+        m.rng.seed(seed);m.begin({mode,0,0,1,0,1},g,g,false);
+        m.aim[0]=m.aim[1]={500,M};
+        while(m.phase==Serve){
+            m.step();
+            for(auto& s:m.f.side){
+                assert((s.p-V{500,M}).len()>=centerRadius+s.radius()-.01f && !s.v.len());
+                for(int j=0;j<m.f.count;++j)assert((s.p-m.f.puck[j].p).len()>s.radius()+m.f.radius());
+            }
+        }
+        for(int n=0;n<120;++n)m.step();
+        worst=std::max(worst,m.f.rally);
+        assert(m.f.rally<=4 && m.f.puck[0].momentum<1000);
+        m.aim[0]={120,M};m.step();assert(!m.f.serveGuard);
+    }
+    std::cout<<"400 contested serves, 0.5 s max rally "<<worst<<" PASS"<<std::endl;
+}
 int main(){
+    passiveRules();protectedServe();
+    frostTiming();
+    powerShotTiming();
+    multiPuckSkills();
     Match m;
     // Quét xuyên cả nửa sân: vợt chỉ bám ngay chuột khi đường trống.
     for(int side:{0,1})for(int tempo:{0,1})for(int steps:{1,2,4,8})for(float vx:{-130.f,180.f}){
@@ -258,16 +520,58 @@ int main(){
         auto& d=m.f.puck[0];auto& s=m.f.side[side];
         setup(Magnet);
         d={s.p+V{sign*150,0},{-sign*990,0}};
-        assert(!m.cast(side,0) && s.charge==100);
-        d.p.x-=sign*10;
-        assert(m.cast(side,0) && d.holder==side);
+        assert(m.cast(side,0) && s.charge==55 && d.holder<0 && !m.cast(side,0));
+        for(int n=0;n<5 && d.holder<0;++n)m.step();
+        assert(d.holder==side && m.holdLeft[side]==holdSteps);
+        float caught=d.stored.len();
         m.aim[side]={500,145};m.step();
         assert((d.p-s.p).len()>R+m.f.radius() && (d.p.x-500)*sign<0);
         assert(m.cast(side,0) && d.holder<0 && s.used==1 && s.charge==55);
-        assert(d.v.y<0 && d.v.x*sign>0 && std::abs(d.v.len()-990)<.1f);
+        assert(d.v.y<0 && d.v.x*sign>0 && std::abs(d.v.len()-caught*launchFactor((holdSteps-1)*dt))<.1f);
         setup(Magnet);d={s.p+V{sign*110,0},{-sign*925,0}};
         assert(m.cast(side,0));for(int n=1;n<holdSteps;n++)m.step();
-        assert(d.holder==side);m.step();assert(d.holder<0 && d.v.x*sign==925);
+        assert(d.holder==side);m.step();assert(d.holder<0 && std::abs(d.v.x*sign-740)<.1f);
+        for(int delay:{0,600}){
+            setup(Magnet);d={s.p+V{sign*110,0},{-sign*1600,0}};
+            assert(m.cast(side,0) && d.holder==side);
+            for(int k=0;k<delay;++k)m.step();
+            assert(m.cast(side,0) && std::abs(d.v.len()-(delay?1920:2560))<.1f);
+            m.step();assert(d.v.len()>maxSpeed);
+        }
+        setup(Magnet);d={{500-sign*55,80},{sign*2,0}};
+        assert(m.cast(side,0));
+        for(int k=0;k<959;++k)m.step();
+        assert(s.fx[Magnet]>0);m.step();assert(!s.fx[Magnet]);
+        d={s.p+V{sign*115,0},{-sign*500,0}};m.step();assert(d.holder<0);
+        // Bật ngay lúc đếm ngược. Vòng không mất giờ khi đĩa còn ở sân đối thủ.
+        for(int slot:{0,1}){
+            Gear pair{{Magnet,0}};
+            if(slot)std::swap(pair.skill[0],pair.skill[1]);
+            m.begin({},pair,pair,false);s.charge=100;
+            assert(!m.cast(side,1-slot) && m.cast(side,slot) && s.magnetWaiting);
+            assert(!m.cast(side,slot) && s.charge==55);
+            for(int k=0;k<400 && m.phase==Serve;++k)m.step();
+            assert(m.phase==Live && s.magnetWaiting);
+            // Cho đĩa nảy dọc ở sân đối diện suốt 5 giây.
+            d={{500+sign*260,90},{-sign*25,265}};
+            for(int k=0;k<1200;++k)m.step();
+            assert(s.magnetWaiting && s.fx[Magnet]==4 && d.holder<0);
+            d={{500-sign*20,M},{-sign*950,0}};
+            m.step();assert(!s.magnetWaiting && s.fx[Magnet]<4);
+            assert(m.cast(side,1-slot));
+            for(int k=0;k<100 && d.holder<0;++k)m.step();
+            assert(d.holder==side && m.holdLeft[side]==holdSteps);
+            float base=d.stored.len();
+            assert(m.cast(side,slot) && std::abs(d.v.len()-base*2.88f)<.1f && s.charge==10);
+        }
+        for(int fury:{0,100,400}){
+            setup(0);s.fury=fury;d={{500,M},{sign*1650,0}};d.owner=side;
+            assert(m.cast(side,0));m.boostHit(side,d);
+            assert(std::abs(d.v.len()-1650*1.8f*(fury?1.35f:1.f))<.1f);
+            for(int k=0;k<powerSteps-1;++k){d.p={500,M};m.step();}
+            assert(d.power==1 && d.v.len()>rageSpeed);
+            m.step();assert(!d.power && std::abs(d.v.len()-(fury==400?rageSpeed:maxSpeed))<.1f);
+        }
         for(int ticks:{0,480,960,1170})for(int dir:{-1,1})for(bool dash:{false,true}){
             setup(CurveShot);
             s.p.y=m.aim[side].y=M-dir*80.f;
@@ -303,13 +607,37 @@ int main(){
         }
         setup(Frost);
         d={s.p+V{sign*115,0},{-sign*1200,0}};
-        assert(m.cast(side,0) && d.travel().len()==300);
+        assert(m.cast(side,0) && std::abs(d.travel().len()-1000)<.1f);
         for(int n=0;n<60 && d.owner!=side;n++)m.step();
-        assert(d.slow<0 && d.owner==side && d.v.x*sign>=1199);
+        assert(d.slow==side && d.owner==side && d.v.x*sign>=1199 && d.travel().len()<=1000.1f);
+        for(int n=0;n<100 && d.slow==side;n++)m.step();
+        assert(d.slow<0 && d.frostBoost==side && std::abs(d.travel().len()-1320)<.1f);
         setup(Frost);
-        d={{500,M},{-sign*275,0}};assert(m.cast(side,0));
-        for(int n=0;n<481;n++)m.step();
-        assert(d.slow<0 && d.travel().len()>270);
+        d={{500+sign*95,120},{-sign*275,0}};assert(m.cast(side,0));
+        assert(d.slow<0 && d.travel().len()==275);
+        d={{500-sign*60,120},{0,0}};
+        for(int n=0;n<2399;n++)m.step();
+        assert(s.fx[Frost]>0 && d.slow==side);
+        d.v={-sign*1550,0};m.step();
+        assert(s.fx[Frost]==0 && d.slow<0 && d.travel().len()==1550 && d.frostBoost<0);
+        for(bool fury:{false,true}){
+            setup(Frost);s.fury=fury?240:0;
+            float cap=fury?rageSpeed:maxSpeed;
+            d={{500-sign*2,90},{sign*(cap-20),0}};d.owner=side;
+            assert(m.cast(side,0) && s.fx[Frost]==10 && d.travel().len()<=1000.1f);
+            m.step();assert(d.slow==-1 && std::abs(d.travel().len()-cap)<.1f);
+        }
+        // Đổi sân nhiều lần không nhân lũy tiến. Khi cả hai bật thì cả bàn cùng có trần.
+        setup(Frost);d={{500-sign*2,100},{sign*1500,0}};
+        assert(m.cast(side,0));m.step();
+        assert(std::abs(d.travel().len()-1650)<.1f);
+        for(int k=0;k<5;++k){
+            d.p.x=500-sign*2;m.step();assert(std::abs(d.travel().len()-1650)<.1f);
+        }
+        m.f.side[1-side].charge=100;
+        assert(m.cast(1-side,0) && d.slow==1-side);
+        assert(std::abs(d.travel().len()-1000)<.1f);
+        d.v.x=-sign*1500;m.step();assert(d.slow==side && std::abs(d.travel().len()-1000)<.1f);
         setup(Illusion);
         d={{500,M},{sign*500,0}};d.owner=side;
         assert(m.cast(side,0));m.step();
@@ -333,15 +661,16 @@ int main(){
     assert(tricked[0]>tricked[1] && tricked[1]>0 && tricked[0]<400);
     std::cout<<"Illusion /400: Rookie "<<tricked[0]<<", Nightmare "<<tricked[1]<<std::endl;
     m.begin({3},{{Frost,Magnet}},{},false);m.phase=Live;
+    m.f.side[0].charge=100;
     m.f.puck[0]={{490,85},{-760,0}};
     m.f.puck[1]={{510,320},{-380,0}};
     m.f.puck[2]={{465,210},{815,0}};
     m.f.puck[0].dash=dashSteps;
     assert(m.cast(0,0));
-    assert(m.f.puck[0].travel().x==-760*dashFactor*.25f);
-    assert(m.f.puck[1].travel().x==-95 && m.f.puck[2].travel().x==815);
+    assert(std::abs(m.f.puck[0].travel().x+1000)<.1f);
+    assert(m.f.puck[1].travel().x==-380 && m.f.puck[2].travel().x==815);
     for(int n=0;n<dashSteps;n++)m.step();
-    assert(m.f.puck[0].travel().x==-190 && m.f.puck[0].dash==0);
+    assert(m.f.puck[0].travel().x==-760 && m.f.puck[0].dash==0);
     std::cout<<"Magnet, Curve Shot, Illusion, Frost PASS"<<std::endl;
     for(int i=0;i<skillCount;++i){
         Gear g;g.skill[0]=i;m.begin({},g,{},false);
@@ -433,7 +762,8 @@ int main(){
                 m.step();
                 assert(m.f.count>=1 && m.f.count<=3 && m.tape.size()<=180);
                 for(int j=0;j<m.f.count;++j){
-                    assert(m.f.puck[j].v.len()<=rageSpeed+.1f);
+                    auto& disk=m.f.puck[j];
+                    assert(std::isfinite(disk.v.len()) && disk.v.len()<=m.f.ceiling(disk)+.1f);
                     V p=m.f.puck[j].p;
                     assert(p.x>=-155 && p.x<=1155 && p.y>=-155 && p.y<=665);
                 }
@@ -502,7 +832,7 @@ int main(){
             m.f.puck[0]=shot;
             m.adaptiveSkill(shot);
             // Illusion và Dash theo sau cú trả của bot.
-            if(m.botFollow>=0){
+            if(m.botFollow){
                 m.f.puck[0].owner=1;m.f.puck[0].v={-900,0};
                 m.startCurve(1,m.f.puck[0]);
                 m.followShot();
@@ -518,6 +848,52 @@ int main(){
         low+=returns[0];high+=returns[1];pairsLow+=pairs[0];pairsHigh+=pairs[1];
     }
     std::cout<<"Adaptive /1800: returns "<<low<<" -> "<<high<<" pairs "<<pairsLow<<" -> "<<pairsHigh<<std::endl;
+    // Dùng đường xử lý kỹ năng thật. Cả hai phải trả đủ nộ và chờ đúng nhịp.
+    for(int b:{reaper,maestro}){
+        int combos=0;
+        for(int j=0;j<60;++j){
+            m.rng.seed(j);m.begin({1,0,0,1,b},{},botGear(b,0),true,false,false,5);
+            m.phase=Live;m.aiSkill=0;
+            auto& bot=m.f.side[1];auto& d=m.f.puck[0];
+            bot.charge=100;d={{775,M},{880,0}};
+            m.adaptiveSkill(d);m.followShot();
+            if(bot.used!=2)continue;
+            if(b==reaper){
+                assert(bot.charge==25 && d.owner==1 && d.v.x<0 && d.dash);
+            }else{
+                assert(bot.charge==20 && d.holder==1 && bot.fx[CurveShot]>0);
+                m.f.side[0].fx[1]=1.5f;
+                for(int k=0;k<245;++k)m.step();
+                assert(d.holder==1);
+                for(int k=0;k<230 && d.holder==1;++k)m.step();
+                assert(d.holder<0 && d.preview && d.owner==1 && d.v.x<0);
+            }
+            ++combos;
+        }
+        assert(combos>40 && combos<=60);
+        std::cout<<"Bot "<<b<<" signature combos: "<<combos<<"/60 PASS"<<std::endl;
+    }
+    // Cả 40 tổ hợp cùng nhận một tập cú sút, không bật kỹ năng hay thích nghi.
+    int totals[5]{};
+    for(int b=0;b<botCount;++b){
+        int stops[5]{};
+        for(int lv=1;lv<=5;++lv)for(int j=0;j<300;++j){
+            m.rng.seed(121+j);
+            m.begin({0,0,0,3,b},{},botGear(b,0),true,false,false,lv);m.phase=Live;
+            float y=60+j*37%390,dest=195+j*79%120,vx=900+j*193%730;
+            m.f.puck[0]={{495,y},{vx,(dest-y)*vx/486}};
+            m.f.side[1].p=m.aim[1]={870,float(127+j*89%256)};
+            m.aim[0]={70,90};
+            for(int k=0;k<178 && m.phase==Live;++k)m.step();
+            assert(m.adapt.level()==(lv-1)*.25f && !m.f.side[1].used);
+            stops[lv-1]+=m.f.side[1].hits>0;
+        }
+        std::cout<<"Fixed bot "<<b<<":";
+        for(int k=0;k<5;++k){totals[k]+=stops[k];std::cout<<" "<<stops[k];}
+        std::cout<<std::endl;
+        for(int lv=1;lv<5;++lv)assert(stops[lv]>stops[lv-1]);
+    }
+    for(int j=1;j<5;++j)assert(totals[j]>totals[j-1]);
     // Cùng các đường sút vào cầu môn, cố định hạt giống. Đo phản công trong 1,6 giây.
     for(int b=0;b<6;++b){
         int goals=0,returns=0,shots=0,skills=0,fast=0;

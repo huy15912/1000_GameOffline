@@ -8,7 +8,7 @@ try {
     $libs=@('-ld2d1','-ldwrite','-lole32','-luuid','-lshell32','-ldwmapi','-lwindowscodecs','-lxaudio2_9','-lws2_32','-lbcrypt','-liphlpapi')
     New-Item -ItemType Directory -Path 'build' -Force | Out-Null
     if($Test){
-        foreach($name in @('rush','rush_lan')){
+        foreach($name in @('rush','rush_lan','rush_flow')){
             & $compiler @flags "tests/$name.cpp" @libs -o "build/$name-test.exe"
             if($LASTEXITCODE){throw "Build $name test"}
             & ".\build\$name-test.exe"
