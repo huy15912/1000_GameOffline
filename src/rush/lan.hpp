@@ -8,11 +8,12 @@
 #include <iphlpapi.h>
 #include "engine.hpp"
 #include <cstring>
+#include <chrono>
 #include <vector>
 namespace rush {
 using std::wstring;
 constexpr unsigned port=39281;
-constexpr unsigned signature=0x50523709;
+constexpr unsigned signature=0x5052370b;
 enum PacketKind{Discover=1,Info,Join,Input,State,Leave,Denied};
 struct Snapshot{
     Config cfg;Gear gear[2];Frame f;
@@ -22,14 +23,15 @@ struct Snapshot{
     Config table()const{return stage?tableAt(cfg,f,phase):cfg;}
 };
 struct Packet{
+    unsigned char auth[32]{};
     unsigned magic=signature,kind=0,room=0,user=0,num=0,stamp=0;
     int viewer=0,locked=0,ready=0,round=0;
     wchar_t label[20]{};
     V pointer;
-    unsigned key[3]{};
+    unsigned key[3]{},rejected=0;
     Gear gear;
     Snapshot state;
-    unsigned char auth[32]{};
+    int bytes()const{return kind==Input?int(offsetof(Packet,state)):int(sizeof(Packet));}
 };
 static_assert(sizeof(Packet)<1200 && std::is_trivially_copyable_v<Packet>);
 inline bool safe(Gear g){
@@ -49,7 +51,8 @@ inline bool valid(const Snapshot& s){
     for(int k:s.f.source)if(k< -1 || k>=s.f.count)return false;
     for(int j=0;j<7;++j){
         auto& p=j<3?s.f.puck[j]:s.f.ghost[j-3];
-        if(p.holder< -1 || p.holder>1 || p.slow< -1 || p.slow>1 || p.preview<0 ||
+        if(p.iceStriker< -1 || p.iceStriker>1 || (p.iceStriker>=0 && !p.ice) ||
+           p.holder< -1 || p.holder>1 || p.slow< -1 || p.slow>1 || p.preview<0 ||
            p.preview>previewSteps || !finite(p.turn) || !(p.arcLeft>=0 && p.arcLeft<=bendDistance) ||
            (p.preview && (p.owner<0 || p.ice || p.holder>=0)) ||
            (j>=3 && (p.ice || p.preview || p.holder>=0)))return false;
@@ -95,7 +98,70 @@ inline wstring localAddresses(){
 }
 inline bool same(sockaddr_in a,sockaddr_in b){return a.sin_addr.s_addr==b.sin_addr.s_addr && a.sin_port==b.sin_port;}
 struct Peer{
-    sockaddr_in addr{};unsigned user=0,num=0,last=0,keys[3]{};
+    sockaddr_in addr{};unsigned user=0,num=0,last=0,keys[3]{},stamp=0,rejected=0;
+};
+// Chỉ dự đoán hình ảnh phía khách. Gói xác nhận của chủ phòng luôn là mốc vật lý mới.
+struct GuestMotion{
+    struct InputSample{unsigned stamp;V aim;unsigned keys[2];};
+    std::deque<InputSample> pending;
+    InputSample confirmed{};
+    unsigned arrived=0,lastDraw=0;
+    float viewTime=0;
+    bool live=false;
+    void sent(unsigned t,V aim,const unsigned* key){
+        pending.push_back({t,aim,{key[0],key[1]}});
+        if(pending.size()>32)pending.pop_front();
+    }
+    void accept(const Packet& p,unsigned t){
+        if(p.state.stage!=1 || p.state.phase!=Live){
+            live=false;pending.clear();return;
+        }
+        if(!live){viewTime=p.state.f.time;lastDraw=t;}
+        live=true;arrived=t;
+        confirmed={p.stamp,p.pointer,{p.key[0],p.key[1]}};
+        while(!pending.empty() && int(p.stamp-pending.front().stamp)>=0)pending.pop_front();
+    }
+    Frame draw(const Snapshot& state,unsigned t){
+        if(!live || state.phase!=Live || state.stage!=1)return state.f;
+        // Đưa đĩa tới nhịp mà thao tác hiện tại sẽ đến máy chủ, giới hạn khi mất gói.
+        unsigned lag=arrived-confirmed.stamp;
+        float ahead=std::min(.064f,(std::min(64u,t-arrived)+(lag<250?lag:0u))*.001f);
+        float elapsed=std::min(.064f,(t-lastDraw)*.001f);lastDraw=t;
+        float desired=state.f.time+ahead;
+        viewTime+=elapsed;
+        float error=desired-viewTime;
+        viewTime=std::abs(error)>.024f?desired:viewTime+error*.22f;
+        int steps=clamp(int(std::round((viewTime-state.f.time)/dt)),0,15);
+        if(!pending.empty())steps=std::max(1,steps);
+        if(!steps)return state.f;
+        Match sim;
+        sim.solo=false;sim.phase=Live;sim.cfg=state.cfg;sim.f=state.f;
+        for(int i:{0,1}){
+            sim.gear[i]=state.gear[i];sim.aim[i]=state.f.side[i].p;
+            sim.holdLeft[i]=int(std::round(state.f.side[i].fx[Magnet]/dt));
+            for(int j=0;j<state.f.count;++j){
+                auto& d=state.f.puck[j];
+                sim.pressing[j][i]=d.owner==i && (d.p-sim.aim[i]).len()<=R+state.f.radius()+1;
+            }
+        }
+        // Phát lại các lần rê và bấm phím chưa được xác nhận, đúng thứ tự gửi.
+        sim.aim[1]=confirmed.aim;
+        InputSample last=confirmed;
+        auto it=pending.begin();
+        for(int step=steps;step>0 && sim.phase==Live;--step){
+            while(it!=pending.end() && (step==1 || (t-it->stamp)*.001f>=(step-1)*dt)){
+                sim.aim[1]=it->aim;
+                for(int k:{0,1})if(it->keys[k]!=last.keys[k] && sim.gear[1].skill[k]!=Illusion)sim.cast(1,k);
+                last=*it++;
+            }
+            sim.step();
+        }
+        // Bàn thắng, âm thanh và biến cố phải được chủ phòng xác nhận.
+        if(sim.phase!=Live || sim.f.event!=state.f.event)return state.f;
+        sim.f.serial=state.f.serial;sim.f.noise=state.f.noise;
+        sim.f.impact=state.f.impact;sim.f.force=state.f.force;
+        return sim.f;
+    }
 };
 struct Room{sockaddr_in addr{};Packet info;unsigned last=0,ping=0;};
 class Lan{
@@ -106,14 +172,19 @@ class Lan{
     sockaddr_in dest{};
     wstring secret,name,title;
     Peer peers[5]{};
-    static unsigned now(){return GetTickCount();}
+    unsigned sentKeys[3]{},lastWatch=0;
+    static unsigned now(){
+        using namespace std::chrono;
+        return unsigned(duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count());
+    }
     // Ký gói có mã phòng. Mã chỉ nằm ở hai đầu, không gửi trong danh sách phòng.
     bool sign(Packet& p,bool verify){
         if(secret.empty())return true;
         UCHAR mac[32]{};
         BCRYPT_HASH_HANDLE h=nullptr;
         if(!hash || BCryptCreateHash(hash,&h,nullptr,0,(PUCHAR)secret.data(),ULONG(secret.size()*sizeof(wchar_t)),0)!=0)return false;
-        bool ok=BCryptHashData(h,(PUCHAR)&p,offsetof(Packet,auth),0)==0 && BCryptFinishHash(h,mac,32,0)==0;
+        bool ok=BCryptHashData(h,reinterpret_cast<PUCHAR>(&p)+sizeof(p.auth),p.bytes()-sizeof(p.auth),0)==0 &&
+                BCryptFinishHash(h,mac,32,0)==0;
         BCryptDestroyHash(h);
         if(!ok)return false;
         if(verify)return std::memcmp(mac,p.auth,32)==0;
@@ -137,7 +208,7 @@ class Lan{
     void send(Packet& p,sockaddr_in a,bool secure=false){
         p.num=++seq;
         if(secure && !sign(p,false))return;
-        sendto(fd,(char*)&p,sizeof(p),0,(sockaddr*)&a,sizeof(a));
+        sendto(fd,(char*)&p,p.bytes(),0,(sockaddr*)&a,sizeof(a));
     }
     void request(unsigned ip){
         sockaddr_in address{};address.sin_family=AF_INET;address.sin_port=htons(port);address.sin_addr.s_addr=ip;
@@ -180,12 +251,16 @@ class Lan{
         if(p.kind!=Input && p.kind!=Join)return;
         peer.num=p.num;peer.last=now();
         if(i || p.round!=snap.cfg.round || p.kind==Join)return;
+        peer.stamp=p.stamp;
         if(snap.stage!=1)snap.ok[1]=p.ready==1;
         else{
             game.aim[1]={clamp(p.pointer.x,500.f,W),clamp(p.pointer.y,0.f,H)};
             for(int k=0;k<3;++k)if(p.key[k]!=peer.keys[k]){
                 if(k==2)game.skip();
-                else game.cast(1,k);
+                else{
+                    peer.rejected&=~(1u<<k);
+                    if(!game.cast(1,k))peer.rejected|=1u<<k;
+                }
             }
         }
         std::copy_n(p.key,3,peer.keys);
@@ -204,7 +279,10 @@ class Lan{
         }
         if(!sign(p,true))return;
         if(p.kind==Leave){note=L"Chủ phòng đã đóng phòng";mode=Browse;return;}
-        if(p.kind!=State || !valid(p.state))return;
+        if(p.kind!=State || !valid(p.state) || !std::isfinite(p.pointer.x) || !std::isfinite(p.pointer.y))return;
+        if(!viewer && motion.live && p.state.stage==1 && p.state.phase==Live)
+            for(int k:{0,1})if(p.key[k]!=motion.confirmed.keys[k] && (p.rejected&(1u<<k)))failedSlot=k;
+        if(!viewer)motion.accept(p,now());
         if(mode==Connecting || p.state.stage!=snap.stage || p.state.cfg.round!=snap.cfg.round)ready=false;
         heard=now();received=p.num;snap=p.state;mode=Guest;note.clear();
     }
@@ -213,6 +291,9 @@ public:
     int mode=Off;
     bool viewer=false,ready=false,loop=false;
     Snapshot snap;
+    GuestMotion motion;
+    int failedSlot=-1;
+    Frame playingFrame(){return viewer?snap.f:motion.draw(snap,now());}
     Gear kit;
     wstring note,addresses;
     V target{878,M};unsigned key[3]{};
@@ -230,7 +311,8 @@ public:
             }else if(mode==Guest || mode==Connecting){p.user=user;send(p,dest,true);}
             closesocket(fd);fd=INVALID_SOCKET;
         }
-        mode=Off;viewer=ready=false;snap={};secret.clear();rooms.clear();
+        mode=Off;viewer=ready=false;snap={};secret.clear();rooms.clear();motion={};failedSlot=-1;
+        lastWatch=0;for(auto& k:sentKeys)k=0;
         for(auto& peer:peers)peer={};
         for(auto& k:key)k=0;
     }
@@ -247,6 +329,7 @@ public:
         request(a.s_addr);return true;
     }
     void join(Room r,Gear g,wstring who,wstring pin,bool watch){
+        motion={};
         dest=r.addr;room=r.info.room;user=nonce();heard=now();name=who;
         secret=r.info.locked?pin:L"";kit=g;viewer=watch;ready=false;received=lastTx=0;
         for(auto& k:key)k=0;
@@ -258,7 +341,7 @@ public:
             sockaddr_in a{};int len=sizeof(a);Packet p{};
             int n=recvfrom(fd,(char*)&p,sizeof(p),0,(sockaddr*)&a,&len);
             if(n<0)break;
-            if(n!=sizeof(p) || p.magic!=signature)continue;
+            if(n!=p.bytes() || p.magic!=signature)continue;
             p.label[19]=p.state.names[0][17]=p.state.names[1][17]=0;
             if(mode==Host)hostIn(p,a,game);else guestIn(p,a);
         }
@@ -279,7 +362,11 @@ public:
     }
     void transmit(const Match& game){
         unsigned t=now();
-        if(t-lastTx<(mode==Connecting?250u:snap.stage!=1?55u:mode==Guest && !viewer?7u:12u))return;
+        bool playing=snap.stage==1;
+        bool urgent=playing && (mode==Host?game.f.serial!=snap.f.serial:
+                    mode==Guest && !viewer && !std::equal(key,key+3,sentKeys));
+        unsigned period=mode==Connecting?250u:!playing?55u:mode==Host?8u:viewer?200u:4u;
+        if(!urgent && t-lastTx<period)return;
         lastTx=t;Packet p{};p.room=room;
         if(mode==Host){
             if(snap.stage){
@@ -287,10 +374,18 @@ public:
                 snap.f=game.view();
             }
             p.kind=State;p.state=snap;
-            for(auto& a:peers)if(a.user){p.user=a.user;send(p,a.addr,true);}
+            bool watchDue=!playing || urgent || t-lastWatch>=33;
+            if(watchDue)lastWatch=t;
+            for(auto& a:peers)if(a.user && (&a==peers || watchDue)){
+                p.user=a.user;p.stamp=a.stamp;p.pointer=game.aim[1];p.rejected=a.rejected;
+                std::copy_n(a.keys,3,p.key);
+                send(p,a.addr,true);
+            }
         }else if(mode==Guest || mode==Connecting){
             p.user=user;p.kind=mode==Guest?Input:Join;p.gear=kit;p.ready=ready;
             p.viewer=viewer;p.pointer=target;p.round=snap.cfg.round;
+            p.stamp=t;std::copy_n(key,3,sentKeys);
+            if(mode==Guest && playing && !viewer && snap.phase==Live)motion.sent(t,target,key);
             label(p.label,name);std::copy_n(key,3,p.key);
             send(p,dest,true);
         }

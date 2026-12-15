@@ -26,8 +26,9 @@ constexpr float catchRange=145,turnLimit=55*pi/180;
 constexpr int furySteps=960,blinkSteps=24;
 constexpr float rageSpeed=2400;
 constexpr float dashFactor=1.75f;
+constexpr float flashBoost=1.2f;
 constexpr const wchar_t* names[]={L"Power Shot",L"Shield",L"Magnet",L"Curve Shot",L"Illusion",L"Frost",L"Dash",L"Overdrive",L"Ice Lock",L"Flash"};
-constexpr const wchar_t* effect[]={L"Tăng lực cú kế tiếp",L"Chắn cầu môn 2 giây",L"Bắt đĩa, bấm lại để phóng",L"Tích 4 giây, đánh để sút cong",L"Hai đĩa ảo bay độc lập",L"Giảm ngay 75% tốc đĩa tới",L"Tăng tốc đĩa trong 0,25 giây",L"Cuồng nộ 4 giây, cứu một pha phản lưới",L"Đóng băng 3 giây, tích lực từng cú đánh",L"Chặn đĩa lao tới rồi trở về con trỏ"};
+constexpr const wchar_t* effect[]={L"Tăng lực cú kế tiếp",L"Chắn cầu môn 2 giây",L"Bắt đĩa, bấm lại để phóng",L"Tích 4 giây, đánh để sút cong",L"Hai đĩa ảo bay độc lập",L"Giảm ngay 75% tốc đĩa tới",L"Tăng tốc đĩa trong 0,25 giây",L"Cuồng nộ 4 giây, cứu một pha phản lưới",L"Đóng băng 3 giây, tích lực từng cú đánh",L"Chặn hoặc đánh bồi trên nửa sân nhà"};
 constexpr const wchar_t* events[]={L"Đĩa khổng lồ",L"Mở rộng cầu môn",L"Thêm hai đĩa",L"Tắt đèn",L"Tường lò xo",L"Tăng tốc liên hoàn",L"Gôn di động"};
 constexpr int cost[]={45,60,45,35,50,45,30,65,50,45};
 constexpr float life[]={6,2,1,4,3,2,.25f,4,3,.32f};
@@ -68,7 +69,7 @@ struct Disc{
     int owner=-1;
     float momentum=0,lastHit=-1,lastBank=-1;
     V stored{};
-    int ice=0,dash=0;
+    int ice=0,dash=0,iceStriker=-1;
     int holder=-1,slow=-1,preview=0;
     float turn=0,arcLeft=0;
     void clearCurve(){preview=0;turn=arcLeft=0;}
@@ -188,22 +189,27 @@ struct Match{
         cfg=c;solo=single;gear[0]=a;gear[1]=b;scorer=-1;
         f={};f.next=randN(7);tick=0;serve();
     }
-    // Flash ưu tiên đĩa có ít thời gian tới cầu môn nhất và đủ chỗ đặt vợt phía sau.
+    // Xét tâm đĩa, tính cả vạch giữa cho hai bên. Ưu tiên cứu gôn trước khi đánh bồi.
     static int intercept(const Frame& scene,int side,int map,V& pad){
+        if(scene.held(side)>=0)return -1;
         float sign=side?-1.f:1.f,best=1e8f;
         float reach=R+scene.radius(),edge=scene.edge(map);
         int chosen=-1;
         for(int j=0;j<scene.count;++j){
             auto& d=scene.puck[j];
+            if(d.ice || d.preview || d.holder>=0 || d.v.len()<1)continue;
             float towards=-sign*d.travel().x,dist=side?W-d.p.x:d.p.x;
-            if(d.ice || towards<1 || dist>W*.5f || dist/towards>=best)continue;
+            bool defend=towards>0;
+            if(dist>W*.5f)continue;
+            float rank=defend?std::min(9.f,dist/towards):10.f+(W-dist)/W;
+            if(rank>=best)continue;
             V p=bound(d.p,side,edge);
             float dy=p.y-d.p.y;
             p.x=d.p.x-sign*std::sqrt(std::max(0.f,reach*reach-dy*dy));
-            if(p.x<R || p.x>W-R || (p.x-W*.5f)*sign>-R)continue;
+            if(p.x<R || p.x>W-R || (p.x-W*.5f)*sign>-R || (scene.side[1-side].p-p).len()<2*R)continue;
             bool clear=true;
             for(int k=0;k<scene.count;++k)if(j!=k && (scene.puck[k].p-p).len()<reach)clear=false;
-            if(clear){pad=p;chosen=j;best=dist/towards;}
+            if(clear){pad=p;chosen=j;best=rank;}
         }
         return chosen;
     }
@@ -227,7 +233,14 @@ struct Match{
         // Trả đĩa về phía đối phương, không lấy quãng dịch chuyển làm vận tốc vợt.
         float sign=i?-1.f:1.f,speed=std::max(520.f,d.v.len());
         V dir=V{sign,.4f*d.v.y/speed}.unit();
-        bool save=(i?pad.x>785:pad.x<215);
+        bool attack=d.v.x*sign>=0;
+        if(attack){
+            // Rê lên/xuống để chọn điểm trong miệng gôn, không cần đưa chuột sang sân địch.
+            float y=f.gate()+clamp((aim[i].y-M)/190.f,-1.f,1.f)*f.gap()*.68f;
+            dir=(V{i?0.f:W,y}-d.p).unit();
+            speed*=flashBoost;
+        }
+        bool save=!attack && (i?pad.x>785:pad.x<215);
         if(d.owner!=i){
             ++s.hits;++f.rally;f.record=std::max(f.rally,f.record);
             if(save)++s.saves;
@@ -343,7 +356,7 @@ struct Match{
             if(n==IceLock){
                 if(d.ice || d.holder>=0 || d.preview)return false;
                 d.clearCurve();d.slow=-1;
-                d.stored=d.v;d.v={};d.spin=0;d.ice=iceSteps;
+                d.stored=d.v;d.v={};d.spin=0;d.ice=iceSteps;d.iceStriker=-1;
                 if(d.dash)for(auto& player:f.side)
                     if(player.fx[Dash]>0)player.fx[Dash]+=iceSteps*dt;
             }else{
@@ -617,7 +630,7 @@ struct Match{
             float force=clamp(-strike*.85f,200.f,1450.f);
             if(s.fx[0]>0){force*=1.8f;s.fx[0]=0;}
             d.stored=d.stored+n*force;
-            d.owner=i;
+            d.iceStriker=d.owner=i;
             f.sound(2,d.p,clamp(force/1250,.25f,1.f));
             return;
         }
@@ -904,6 +917,9 @@ struct Match{
                 if(--p.ice==0){
                     p.v=p.stored.cap(f.ceiling(p));p.stored={};
                     if(cfg.tempo)p.momentum=p.v.len();
+                    // Chỉ tiêu Curve của người thực sự đánh trong băng, theo tổng lực khi tan.
+                    if(p.iceStriker>=0)startCurve(p.iceStriker,p);
+                    p.iceStriker=-1;
                     f.sound(3,p.p);
                 }
                 continue;

@@ -28,7 +28,11 @@ Nhấp ô **Q** hoặc **E** trước trận hoặc trong **Vợt & kỹ năng**
 
 Magnet, Illusion và Frost không tốn năng lượng khi không có mục tiêu hợp lệ. Curve Shot trừ năng lượng ngay khi bắt đầu tích. Khi chơi LAN, chủ phòng, khách và người xem cần cùng bản cập nhật.
 - **Overdrive** tốn 65 năng lượng. Trong 4 giây, lực đánh tăng 35%, trần tốc độ cơ bản của cú đánh tăng từ 1.740 lên 2.400, vợt có hiệu ứng lửa. Khiên cam ở gôn nhà cứu đúng một lần nếu bạn là người chạm đĩa cuối cùng. Đĩa bật ra với tốc độ đang có, giữ chuỗi và động năng. Cú sút của đối thủ vẫn có thể ghi bàn. Nếu Shield cũng đang bật thì Shield đỡ trước.
-- **Flash** tốn 45 năng lượng. Khi ô kỹ năng sáng lên, bấm một lần để dịch vợt đến chặn đĩa đang lao về gôn trên nửa sân của bạn. Vợt tự trở về vị trí chuột mới nhất sau 0,1 giây. Đường về không đánh lại đĩa vừa phá ra khi nó còn bay ra khỏi phần sân của bạn. Nếu không có chỗ chặn an toàn thì không tốn năng lượng. Multi Puck ưu tiên đĩa có thời gian tới biên gôn ngắn nhất trong số các đĩa chặn được.
+- **Flash** tốn 45 năng lượng. Tâm đĩa phải ở nửa sân nhà hoặc ngay trên vạch giữa và vợt phải có chỗ đáp. Ô kỹ năng hiện **Thủ** khi có thể chặn đĩa lao về gôn nhà. Khi đĩa đang bay về phía đối thủ, ô hiện **Công**. Rê chuột lên hoặc xuống để ngắm gôn rồi bấm Flash đánh bồi trước khi đĩa qua vạch. Cú đánh bồi tăng tốc 20% từ tốc độ nền tối thiểu 520, vẫn chịu giới hạn tốc độ. Vợt tự về chuột sau 0,1 giây. Khi không có mục tiêu hợp lệ, bạn giữ nguyên năng lượng. Multi Puck chỉ xét đĩa trên nửa sân nhà và ưu tiên cứu gôn trước.
+
+### Combo Ice Lock + Curve Shot
+
+Chuẩn bị **85 năng lượng**. Đóng băng đĩa trong tầm với, bật Curve Shot rồi đánh vào đĩa khi băng còn nguyên. Nhấc vợt ra và đánh bồi nếu mũi tên vẫn chỉ về sân nhà. Vòng tím quanh băng báo cú xoáy đã sẵn sàng. Khi băng tan, người chạm cuối sẽ tung cú xoáy nếu đã bật Curve Shot và tổng lực hướng về sân đối thủ. Bạn có 0,3 giây xem đường bay. Muốn đủ 4 giây tích xoáy, hãy bật Curve Shot ít nhất 1 giây trước Ice Lock.
 
 ## Bot thích nghi
 
@@ -52,6 +56,8 @@ Mỗi lần ghi bàn của bất kỳ bên nào tính là một ván. Cứ đủ
 Ván lẻ được tính tiếp sang trận sau. Single lưu sau mỗi bàn thắng, kể cả khi rời trận. Chọn bàn thủ công bắt đầu lại từ ván 1/3. Duel tính theo phòng, bấm **Đấu lại** để chơi tiếp. Hết 10 bàn thi đấu thì quay về bàn đầu.
 
 ## Duel qua mạng LAN
+
+Bản này đổi giao thức LAN. Cả chủ phòng, khách và người xem cần cập nhật cùng bản để thấy phòng. Máy khách dự đoán chuyển động của đĩa và va chạm từ thao tác gần nhất. Chủ phòng xác nhận kết quả và điểm số.
 
 1. Dùng cùng phiên bản game và cùng mạng LAN. Trên Windows, nếu được hỏi thì cho phép game kết nối trong mạng riêng đáng tin cậy.
 2. Chủ phòng chọn **Duel → Tạo phòng**, đặt tên, mã phòng tùy chọn, chọn bàn và luật. Chủ phòng chơi bên trái.

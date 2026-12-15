@@ -16,6 +16,7 @@ struct Dust{V p,v;float life,size;Color color;};
 constexpr int rates[]={60,90,120,144,165,240};
 struct Rush final:Window{
     Art a;Sound audio;Lan lan;Match match;
+    Frame guestFrame;
     Config setup;Gear kit;
     int skillFrom=Home,slot=0,previewSkill=0;
     bool shiftDown=false;
@@ -202,21 +203,23 @@ struct Rush final:Window{
     void cast(int k){
         if(page!=Play||paused||spectator())return;
         if(!cfg().powers()){notice(L"Luật này tắt kỹ năng");return;}
-        if(!solo && lan.mode==Lan::Guest){
-            ++lan.key[k];
-        }else if(!match.cast(me(),k) && match.phase==Live){
-            auto& p=match.f.side[me()];
-            int id=kit.skill[k];
-            if(id>=Magnet && id<=Frost && p.charge>=cost[id] && p.fx[id]<=0){
-                if(id==Magnet)notice(L"Đưa vợt lại gần đĩa trên sân nhà");
-                if(id==CurveShot)notice(L"Chờ cú Curve Shot hiện tại phóng đi");
-                if(id==Illusion)notice(L"Đánh đĩa về phía đối thủ trước khi phân thân");
-                if(id==Frost)notice(L"Chưa có đĩa lao về phía bạn");
-                return;
-            }
-            bool miss=kit.skill[k]==Flash && p.charge>=cost[Flash] && p.fx[Flash]<=0;
-            notice(miss?L"Flash chưa có đường chặn an toàn":L"Chưa đủ năng lượng hoặc kỹ năng đang dùng");
+        if(moved){
+            if(me())lan.target=a.unproj(pointerAim);
+            else match.aim[0]=a.unproj(pointerAim);
         }
+        if(!solo && lan.mode==Lan::Guest)++lan.key[k];
+        else if(!match.cast(me(),k) && match.phase==Live)missedSkill(k,match.f.side[me()]);
+    }
+    void missedSkill(int k,const Player& p){
+        int id=kit.skill[k];
+        if(p.fx[id]>0)notice(L"Kỹ năng đang dùng");
+        else if(p.charge<cost[id])notice(wstring(names[id])+L" cần "+to_wstring(cost[id])+L" nộ");
+        else if(id==Magnet)notice(L"Đưa vợt lại gần đĩa trên sân nhà");
+        else if(id==CurveShot)notice(L"Chờ cú Curve Shot hiện tại phóng đi");
+        else if(id==Illusion)notice(L"Đánh đĩa về phía đối thủ trước khi phân thân");
+        else if(id==Frost)notice(L"Chưa có đĩa lao về phía bạn");
+        else if(id==Flash)notice(L"Flash cần đĩa đang bay ở sân nhà và đủ chỗ đặt vợt");
+        else notice(L"Chưa thể dùng kỹ năng lúc này");
     }
     void net(){
         lan.poll(match);
@@ -232,6 +235,9 @@ struct Rush final:Window{
                 match.begin(s.cfg,s.gear[0],s.gear[1],false);clean();audio.change(s.cfg.map());show(Play);
             }
         }else if(lan.mode==Lan::Guest){
+            if(lan.failedSlot>=0){
+                missedSkill(lan.failedSlot,s.f.side[1]);lan.failedSlot=-1;
+            }
             int next=s.stage==1?Play:s.stage==2?Score:Waiting;
             if(page!=next || lastRound!=unsigned(s.cfg.round)){
                 clean();lastRound=s.cfg.round;show(next);
@@ -297,11 +303,15 @@ struct Rush final:Window{
                 while(remaining>0){bank-=dt;match.step(remaining--);}
                 animate(match.f,match.phase);
                 if(match.phase==Over)done();
-            }else animate(lan.snap.f,lan.snap.phase);
+            }else{
+                lan.transmit(match);
+                guestFrame=lan.playingFrame();
+                animate(guestFrame,lan.snap.phase);
+            }
         }
         for(auto& v:dust){v.life-=delta;v.p=v.p+v.v*delta;v.v=v.v*(1-2*delta);}
         std::erase_if(dust,[](auto& v){return v.life<=0;});
-        if(lan.mode!=Lan::Off)lan.transmit(match);
+        if(lan.mode!=Lan::Off && !(page==Play && lan.mode==Lan::Guest))lan.transmit(match);
     }
     void txt(float x,float y,float w,float h,const wstring& s,int size=18,Color c=white,int weight=600,DWRITE_TEXT_ALIGNMENT align=left){
         text(box(x,y,w,h),s,size,c,weight,align);
@@ -664,6 +674,10 @@ struct Rush final:Window{
             auto& d=*disc;
             if(d.ice){
                 iceDisc(a,d.p,f.radius(),float(d.ice)/iceSteps,d.stored);
+                if(d.iceStriker>=0 && d.stored.x*(d.iceStriker?-1.f:1.f)>0){
+                    float curve=f.side[d.iceStriker].fx[CurveShot];
+                    if(curve>0)chargeArc(a,d.p,f.radius()+23,curve/life[CurveShot]);
+                }
                 Point p=a.proj(d.p);
                 float x=p.x-28,y=p.y+(d.p.y<M?48:-84);
                 if(std::abs(d.stored.y)>std::abs(d.stored.x))x+=d.stored.x>0?-54:54;
@@ -694,7 +708,7 @@ struct Rush final:Window{
     void game(float clock){
         bool guest=lan.mode==Lan::Guest;
         auto c=cfg();
-        Frame f=guest?lan.snap.f:match.view();
+        Frame f=guest?guestFrame:match.view();
         int phase=guest?lan.snap.phase:match.phase;
         float timer=guest?lan.snap.timer:match.timer;
         int scorer=guest?lan.snap.scorer:match.scorer;
@@ -749,13 +763,15 @@ struct Rush final:Window{
                 if(z==CurveShot)ok=ok && phase==Live && !preview;
                 else if(z>=Magnet && z<=Frost)ok=release || (ok && phase==Live && Match::targetDisc(f,me(),z)>=0);
                 V pad;
-                bool canBlink=z==Flash && phase==Live && Match::intercept(f,me(),c.map(),pad)>=0;
-                if(z==Flash)ok=ok && canBlink;
+                int target=z==Flash && phase==Live?Match::intercept(f,me(),c.map(),pad):-1;
+                if(z==Flash)ok=ok && target>=0;
                 fill(box(x,704,225,47),active?0x304729:0x1b283d,11);
                 if(ok || active)border(box(x,704,225,47),lime,11,1.5f);
                 fill(box(x+7,710,36,35),ok||active?lime:0xb7c9de,7);
                 txt(x+7,709,36,35,j?L"E":L"Q",21,ink,900,center);
-                txt(x+53,704,124,45,release?L"Phóng đĩa":names[z],18,white,700);
+                const wchar_t* label=release?L"Phóng đĩa":names[z];
+                if(target>=0 && !active)label=f.puck[target].v.x*(me()?-1.f:1.f)>=0?L"Flash · Công":L"Flash · Thủ";
+                txt(x+53,704,124,45,label,18,white,700);
                 wstring status=to_wstring(cost[z]);
                 if(active)status=z==Flash || z==CurveShot || (z==Dash && p.fx[z]<=.25f)?L"»":to_wstring(int(std::ceil(p.fx[z])))+L"s";
                 if(z==CurveShot && active){
@@ -994,9 +1010,11 @@ struct Rush final:Window{
             }
             if(!running)break;
             auto now=Clock::now();
-            if(now<next){
+            // Giữ nhịp LAN cả khi người chơi giới hạn FPS ở 60.
+            auto wake=page==Play && !solo?std::min(next,last+std::chrono::microseconds(4167)):next;
+            if(now<wake){
                 LARGE_INTEGER wait{};
-                wait.QuadPart=-std::max(1LL,std::chrono::duration_cast<std::chrono::nanoseconds>(next-now).count()/100);
+                wait.QuadPart=-std::max(1LL,std::chrono::duration_cast<std::chrono::nanoseconds>(wake-now).count()/100);
                 if(timer && SetWaitableTimer(timer,&wait,0,nullptr,nullptr,FALSE))
                     MsgWaitForMultipleObjectsEx(1,&timer,INFINITE,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
                 else MsgWaitForMultipleObjectsEx(0,nullptr,1,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
@@ -1004,6 +1022,7 @@ struct Rush final:Window{
             }
             float delta=std::min(.08f,std::chrono::duration<float>(now-last).count());
             last=now;update(delta);
+            if(now<next)continue;
             if(!IsIconic(hwnd)){render();++frames;}
             double span=std::chrono::duration<double>(now-sample).count();
             if(span>.85){fps=int(frames/span+.5);sample=now;frames=0;}

@@ -1,8 +1,8 @@
-# PixelDeck 2.1
+# PixelDeck 2.1.1
 
 Thư viện 5 game chơi đơn offline cho Windows 10/11 x64. [Puck Rush](PUCK_RUSH.md) còn hỗ trợ đấu qua mạng LAN.
 
-**[Tải trọn bộ 5 game (.zip)](https://github.com/huy15912/1000_GameOffline/releases/latest/download/PixelDeck-Windows-x64.zip)** · [Tải riêng Puck Rush (.zip)](https://github.com/huy15912/1000_GameOffline/releases/download/v2.1.0/Puck-Rush-Windows-x64.zip) · [Xem các bản phát hành](https://github.com/huy15912/1000_GameOffline/releases)
+**[Tải trọn bộ 5 game (.zip)](https://github.com/huy15912/1000_GameOffline/releases/latest/download/PixelDeck-Windows-x64.zip)** · [Tải riêng Puck Rush (.zip)](https://github.com/huy15912/1000_GameOffline/releases/latest/download/Puck-Rush-Windows-x64.zip) · [Xem các bản phát hành](https://github.com/huy15912/1000_GameOffline/releases)
 
 1. Tải `PixelDeck-Windows-x64.zip` rồi giải nén toàn bộ.
 2. Giữ thư mục `games` bên cạnh `PixelDeck.exe`. Mở `PixelDeck.exe`.

@@ -2,7 +2,50 @@
 #include <cassert>
 #include <iostream>
 using namespace rush;
+void delayedFrames(){
+    Packet p{};p.kind=Input;
+    assert(p.bytes()<200);
+    std::cout<<"Input "<<p.bytes()<<" bytes"<<std::endl;
+    p.kind=State;p.state.stage=1;p.state.phase=Live;
+    p.state.f.side[0].p={122,M};p.pointer=p.state.f.side[1].p={878,M};
+    GuestMotion motion;
+    float raw=0,predicted=0;
+    int n=0;
+    // Mô phỏng 12 ms mỗi chiều, dao động 0–4 ms và mất mỗi gói thứ 7.
+    for(unsigned t=16;t<=400;t+=4){
+        if(t%8==0 && (t/8)%7!=0){
+            unsigned age=12+(t/8)%5;
+            p.stamp=1000+t-age-12;p.state.f.time=(t-age)*.001f;
+            p.state.f.puck[0]={{220.f+t-age,130},{1000,0}};
+            motion.accept(p,1000+t);
+        }
+        auto view=motion.draw(p.state,1000+t);
+        float target=220.f+t+12;
+        raw+=std::abs(target-p.state.f.puck[0].p.x);
+        predicted+=std::abs(target-view.puck[0].p.x);++n;
+    }
+    std::cout<<"Synthetic mean error at server input time "<<raw/n<<" -> "<<predicted/n<<std::endl;
+    assert(predicted<raw*.25f);
+    motion={};p.stamp=1000;p.state.f.puck[0]={{765,M},{900,0}};
+    motion.accept(p,1024);unsigned keys[3]{};
+    motion.sent(1024,{650,M},keys);
+    auto out=motion.draw(p.state,1024);
+    assert(out.puck[0].owner==1 && out.puck[0].v.x<0 && p.state.f.puck[0].v.x>0);
+    p.stamp=1024;motion.accept(p,1048);assert(motion.pending.empty());
+    // Lặp lại cùng lệnh khi mất gói, không nhân đôi hiệu ứng hoặc chi phí.
+    motion={};p.state.gear[1]={{Flash,Dash}};p.state.f.side[1].charge=100;
+    p.state.f.puck[0]={{690,M},{-800,0}};
+    motion.accept(p,1048);
+    ++keys[0];motion.sent(1048,{710,145},keys);
+    ++keys[1];motion.sent(1052,{710,145},keys);motion.sent(1056,{710,145},keys);
+    out=motion.draw(p.state,1056);
+    assert(out.side[1].charge==25 && out.side[1].blink && out.puck[0].dash>0);
+    assert(out.puck[0].v.x<0 && out.puck[0].v.y<0 && p.state.f.side[1].charge==100);
+    p.state.phase=Goal;motion.accept(p,1060);
+    assert(motion.pending.empty() && !motion.live && !motion.draw(p.state,1064).side[1].blink);
+}
 int main(){
+    delayedFrames();
     Lan a,b,c;Match h,p,q;a.loop=b.loop=c.loop=true;
     assert(a.host({1,0,2,1,0,1}, {},L"One",L"Room",L"4567") && b.browse() && c.browse());
     auto run=[&](int ms){
@@ -90,6 +133,20 @@ int main(){
     invalid=c.snap;invalid.f.puck[0].preview=previewSteps+1;assert(!valid(invalid));
     for(int i=0;i<previewSteps;i++)h.step();
     run(120);assert(!b.snap.f.puck[0].preview && b.snap.f.puck[0].dash==dashSteps);
+    a.snap.gear[1]={{IceLock,CurveShot}};
+    h.begin(a.snap.cfg,{},a.snap.gear[1],false);h.phase=Live;h.f.side[1].charge=100;
+    h.f.side[1].p={878,305};d={{720,305},{300,0}};
+    b.target={600,305};++b.key[0];++b.key[1];run(100);h.step();run(100);
+    assert(b.snap.f.puck[0].iceStriker==1);
+    b.target={890,305};run(100);
+    for(int k=1;k<iceSteps;++k)h.step();
+    run(100);assert(b.snap.f.puck[0].preview==previewSteps && c.snap.f.puck[0].turn>0);
+    a.snap.gear[1]={{Flash,Dash}};
+    h.begin(a.snap.cfg,{},a.snap.gear[1],false);h.phase=Live;
+    d={{499,M},{-850,0}};b.failedSlot=-1;++b.key[0];run(110);
+    assert(b.failedSlot==0 && h.f.side[1].charge==50);
+    d={{501,M},{-850,0}};b.failedSlot=-1;++b.key[0];run(110);
+    assert(b.failedSlot==-1 && b.snap.f.side[1].blink && c.snap.f.puck[0].v.x<0);
     c.close();b.close();run(210);
     assert(!a.snap.occupied && !a.snap.watch);
     std::cout<<"PASS room discovery, password, ready, input, spectator, rotation, leave; "<<sizeof(Packet)<<" bytes\n";

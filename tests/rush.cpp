@@ -183,12 +183,58 @@ int main(){
         }
         m.begin({},duo,duo,false);m.phase=Live;
         d={{i?690.f:310.f,M},{sign*320,0}};
-        assert(!m.cast(i,1) && s.charge==50);
+        assert(m.cast(i,1) && s.charge==5 && d.v.x*sign>0);
+        m.begin({},duo,duo,false);m.phase=Live;
+        d={{i?690.f:310.f,M},{sign*320,0}};
         d.v.x*=-1;d.ice=500;
         assert(!m.cast(i,1) && s.charge==50);
         d.ice=0;d.p.x=i?940.f:60.f;
         assert(!m.cast(i,1) && s.charge==50);
     }
+    for(int i:{0,1}){
+        float sign=i?-1.f:1.f;
+        auto& d=m.f.puck[0];auto& s=m.f.side[i];
+        m.begin({},duo,duo,false);m.phase=Live;
+        d={{W*.5f,M},{sign*810,0}};m.aim[i]={i?760.f:240.f,110};
+        assert(m.cast(i,1) && s.saves==0 && d.v.x*sign>0 && d.v.y<0);
+        assert(std::abs(d.v.len()-972)<.1f && sign*(s.flashTo.x-W*.5f)<=-R);
+        for(int k=0;k<blinkSteps;++k)m.step();
+        assert(!s.blink && (s.p-m.aim[i]).len()<.01f && s.hits==1);
+        m.begin({},duo,duo,false);m.phase=Live;
+        d={{i?110.f:890.f,M},{sign*810,0}};
+        assert(!m.cast(i,1) && s.charge==50);
+        // Qua vạch dù chỉ một chút thì cả công và thủ đều ngoài tầm.
+        for(float vx:{sign*810,-sign*810}){
+            d={{W*.5f+sign*.01f,M},{vx,0}};
+            assert(!m.cast(i,1) && s.charge==50 && !s.blink && d.v.x==vx);
+        }
+        m.begin({3},duo,duo,false);m.phase=Live;
+        d={{W*.5f+sign*10,M},{sign*810,0}};
+        m.f.puck[1]={{W*.5f-sign*90,140},{sign*660,0}};
+        m.f.puck[2]={{W*.5f+sign*120,370},{-sign*500,0}};
+        assert(m.cast(i,1) && s.pass==1 && d.owner==-1);
+        for(int first:{0,1}){
+            Gear combo{{IceLock,CurveShot}};
+            m.begin({},combo,combo,false);m.phase=Live;
+            s.charge=100;s.p=m.aim[i]={i?878.f:122.f,305};
+            d={{i?720.f:280.f,305},{-sign*300,0}};
+            assert(m.cast(i,first) && m.cast(i,1-first));
+            m.aim[i]={i?600.f:400.f,305};m.step();
+            assert(d.iceStriker==i && d.stored.x*sign>0);
+            m.aim[i]={i?890.f:110.f,305};
+            for(int k=1;k<iceSteps;++k)m.step();
+            assert(!d.ice && d.iceStriker==-1 && d.preview==previewSteps && d.v.x*sign>0);
+            assert(d.turn*sign<0 && s.fx[CurveShot]==0 && s.charge==15);
+            for(int k=0;k<previewSteps+10;++k)m.step();
+            assert(d.v.y<0);
+            m.begin({},combo,combo,false);m.phase=Live;
+            s.charge=100;d={{i?720.f:280.f,305},{sign*300,0}};d.owner=i;
+            assert(m.cast(i,0) && m.cast(i,1));
+            for(int k=0;k<iceSteps;++k)m.step();
+            assert(!d.preview && s.fx[CurveShot]>0);
+        }
+    }
+    std::cout<<"Flash attack + Ice Lock / Curve Shot PASS"<<std::endl;
     m.begin({3},duo,duo,false);m.phase=Live;
     m.f.puck[0]={{300,M},{-310,0}};
     m.f.puck[1]={{205,136},{-850,0}};

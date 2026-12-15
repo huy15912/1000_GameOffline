@@ -70,9 +70,9 @@ constexpr SkillCard skills[skillCount]={
     {ember,L"Cuồng nộ",L"Tăng lực 4 giây và cứu một lần phản lưới.",
         {L"Cú đánh mạnh thêm 35%, trần tốc độ tăng lên 2.400.",L"Khi bạn chạm đĩa cuối cùng, khiên cứu phản lưới một lần.",L"Khiên vỡ, đĩa bật ra giữ nguyên tốc độ. Cú địch sút vẫn vào."}},
     {iceBlue,L"Khống chế",L"Đóng băng đĩa gần nhất 3 giây. Đánh để tích lực.",
-        {L"Đĩa giữ vận tốc cũ. Cả hai bên đều có thể đánh để tích lực.",L"Đánh ngược để hãm hoặc đảo hướng. Nhả vợt để đánh bồi.",L"Sau 3 giây, đĩa bay theo mũi tên chỉ tổng lực."}},
-    {bolt,L"Đánh chặn",L"Tốc biến đỡ đĩa rồi tự về vị trí chuột sau 0,1 giây.",
-        {L"Chặn đĩa đang lao về gôn trên nửa sân của bạn.",L"Vợt tự về con trỏ, không đánh lại đĩa vừa trả khi nó đi ra.",L"Nếu không có chỗ chặn, bạn không mất năng lượng."}}
+        {L"Đĩa giữ lực cũ. Nhả vợt rồi đánh bồi để cộng thêm lực.",L"Bật Curve Shot và đánh đĩa khi còn băng.",L"Nếu tổng lực hướng sang sân địch, đĩa xoáy khi tan."}},
+    {bolt,L"Công / thủ",L"Chặn hoặc đánh bồi khi đĩa còn ở nửa sân nhà.",
+        {L"Đánh bồi tăng tốc 20%. Rê lên xuống để ngắm gôn.",L"Tâm đĩa qua vạch giữa là hết tầm Flash.",L"Ưu tiên cứu gôn. Vợt tự về chuột sau 0,1 giây."}}
 };
 
 inline void skillArrow(Art& a,Point p,Point q,Color c,float w=3){
@@ -225,6 +225,7 @@ inline float demo(Art& a,int id,Point center,float time,bool still){
     float duration=id==IceLock?4.2f:id==CurveShot?3.f:2.6f;
     float u=still?(id==IceLock?.63f:id==Dash?.48f:.55f):std::fmod(time,duration)/duration;
     float t=u*duration;
+    bool attack=id==Flash && !still && std::fmod(time,2*duration)>=duration;
     auto at=[](float x,float y){return V{500+x,M+y};};
     a.glow(center,216,c,.1f,.5f);
     a.loop({500,M},46,0x3d5576,1.5f);
@@ -254,6 +255,11 @@ inline float demo(Art& a,int id,Point center,float time,bool still){
             x=-67-167*clamp(f/.44f,0.f,1.f)+481*clamp((f-.44f)/.52f,0.f,1.f);
             y=7;break;
         case Flash:
+            if(attack){
+                x=f<.46f?-218+174*f/.46f:-44+291*clamp((f-.46f)/.39f,0.f,1.f);
+                y=f<.46f?38-66*f/.46f:-28+42*clamp((f-.46f)/.39f,0.f,1.f);
+                break;
+            }
             x=f<.46f?224-324*f/.46f:-100+345*(f-.46f)/.54f;
             y=-28;break;
         case IceLock:x=f*duration<.5f?103-230*f*duration:-12+256*clamp((f*duration-3.5f)/.38f,0.f,1.f);break;
@@ -302,10 +308,11 @@ inline float demo(Art& a,int id,Point center,float time,bool still){
     }
     if(id==Flash){
         bool intercept=still || (u>=.46f && u<.56f);
-        V home=at(-202,58),save=at(-156,-28);
+        float landing=attack?-100.f:-156.f;
+        V home=at(-202,58),save=at(landing,-28);
         if(intercept || (u>=.56f && u<.75f)){
             flashEcho(a,home,save,still?.15f:(u-.46f)/.29f,still);
-            if(intercept){padX=-156;padY=-28;}
+            if(intercept){padX=landing;padY=-28;}
             else {padX=-202;padY=58;}
         }else {padX=-202;padY=58;}
     }
