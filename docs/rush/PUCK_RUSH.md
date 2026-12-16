@@ -6,11 +6,24 @@ Air hockey cho Windows 10/11 x64. Mở `Puck Rush.exe` hoặc chọn Puck Rush t
 
 Ở sảnh chính, chọn **Changelog** hoặc nhấn **F3**. Chọn mục bên trái, cuộn chuột hoặc dùng phím mũi tên để đổi trang. Nhấn **Esc** hoặc **F3** để quay lại. Biểu tượng sáng kèm nhãn **Mới** đến khi bạn mở nhật ký. Game lưu phiên bản đã xem trong `ChangelogSeen` và báo lại khi có phiên bản mới hơn.
 
+**Puck Rush 2.6.0** đưa điều khiển chuột ẩn, chống đánh dồn và chỉ hướng đĩa từ Lab vào Single và Duel. Khách LAN nhận thời gian khóa cú đánh từ chủ phòng và nội suy vị trí đĩa giữa các bước vật lý. Khi đấu Fair Play, cả hai nên dùng cùng tệp EXE trong bản phát hành này.
+
 Trong Puck Rush 2.5.0, Reaper canh góc đánh bồi bằng Flash. Các bot xử lý tốt hơn khi đĩa lọt ra sau vợt. Để thử mức khó nhất, chọn Reaper, kéo lên **5 · Inferno** và tắt **Thích nghi**.
 
 ## Đánh đĩa
 
+Mở **F2 → Chế độ chuột** ở sảnh để chọn cách lái vợt.
+
+- **Ẩn chuột** mặc định. Chuyển động tay điều khiển vợt trực tiếp. Nhấn **− / +** trong trận để giảm hoặc tăng độ nhạy mỗi lần 5%, mặc định 60%. Khi chạm thành, chỉ cần rê ngược lại là vợt rời thành. **Esc** mở menu và trả con trỏ.
+- **Hiện chuột** để vợt đi theo vị trí con trỏ trên sân.
+- **F7** chuyển giữa tự động và mũi tên dự báo cố định 3, 6 hoặc 9 tick. Mỗi giây có 240 tick. Tự động dùng 3 tick dưới 700 px/s, 6 tick từ 700 đến dưới 1.300 px/s, 9 tick từ 1.300 px/s. Mũi tên tính cả xoáy và nảy thành. Khi đường dự báo ngắn hơn bán kính đĩa, đầu mũi tên nhô ra khỏi viền để chỉ hướng.
+- **F6** đổi giới hạn FPS. Các thiết lập này được giữ khi mở lại game.
+
 Rê chuột trong nửa sân của bạn. Quét vợt nhanh để tăng lực, đánh lệch tâm để tạo xoáy. Đánh đĩa màu xanh chanh vào khe sáng cuối sân đối phương. Cú trả đĩa và cứu thua giúp tích năng lượng. Bấm **Q** hoặc **E** khi đủ năng lượng để dùng kỹ năng tương ứng.
+
+Sau khi vợt đánh trúng, cùng vợt đó phải chờ 5 tick nếu tốc độ đĩa không quá 500 px/s, 4 tick đến 900, 3 tick đến 1.300 và 2 tick ở tốc cao hơn. Từng đĩa và từng vợt có thời gian chờ riêng. Nảy tường không đặt lại bộ đếm.
+
+Đĩa sáng hơn khi tăng tốc. Ở nhịp **Động năng**, từ 700 đến 1.740 px/s tích lũy, đường kính hiển thị tăng dần đến 120% và đường kính va chạm đến 110%. Mỗi đĩa trong Multi Puck có kích thước riêng.
 
 Để đánh bồi trên đường thẳng, nhả vợt cho tách khỏi đĩa rồi quét lên đón lại khi đĩa còn ở nửa sân của bạn. Giữ vợt tì sát chỉ tính một cú. Khi rê nhanh qua tâm đĩa, vợt dừng ở mép tiếp xúc rồi theo đĩa đến khi đường đi thông thoáng.
 
@@ -83,7 +96,7 @@ Nhấp ô **Q** hoặc **E** trước trận hoặc trong **Vợt & kỹ năng**
 
 Magnet và Frost trừ năng lượng ngay khi bật, kể cả lúc chưa có đĩa trong vùng. Illusion cần có mục tiêu hợp lệ. Curve Shot trừ năng lượng ngay khi bắt đầu tích. Khi chơi LAN, chủ phòng, khách và người xem cần cùng giao thức.
 - **Overdrive** tốn 65 năng lượng. Trong 4 giây, lực đánh tăng 35%, trần tốc độ cơ bản của cú đánh tăng từ 1.740 lên 2.400, vợt có hiệu ứng lửa. Khiên cam ở gôn nhà cứu đúng một lần nếu bạn là người chạm đĩa cuối cùng. Đĩa bật ra với tốc độ đang có, giữ chuỗi và động năng. Cú sút của đối thủ vẫn có thể ghi bàn. Nếu Shield cũng đang bật thì Shield đỡ trước.
-- **Flash** tốn 45 năng lượng. Tâm đĩa phải ở nửa sân nhà hoặc ngay trên vạch giữa và vợt phải có chỗ đáp. Ô kỹ năng hiện **Thủ** khi có thể chặn đĩa lao về gôn nhà. Khi đĩa đang bay về phía đối thủ, ô hiện **Công**. Rê chuột lên hoặc xuống để ngắm gôn rồi bấm Flash đánh bồi trước khi đĩa qua vạch. Cú đánh bồi tăng tốc 20% từ tốc độ nền tối thiểu 520, vẫn chịu giới hạn tốc độ. Vợt tự về chuột sau 0,1 giây. Khi không có mục tiêu hợp lệ, bạn giữ nguyên năng lượng. Multi Puck chỉ xét đĩa trên nửa sân nhà và ưu tiên cứu gôn trước.
+- **Flash** tốn 45 năng lượng. Tâm đĩa phải ở nửa sân nhà hoặc ngay trên vạch giữa và vợt phải có chỗ đáp. Ô kỹ năng hiện **Thủ** khi có thể chặn đĩa lao về gôn nhà. Khi đĩa đang bay về phía đối thủ, ô hiện **Công**. Rê chuột lên hoặc xuống để ngắm gôn rồi bấm Flash đánh bồi trước khi đĩa qua vạch. Cú đánh bồi tăng tốc 20% từ tốc độ nền tối thiểu 520, vẫn chịu giới hạn tốc độ. Sau 0,1 giây, khi ẩn chuột, vợt trở về vị trí trước Flash cộng phần bạn vừa rê. Khi hiện chuột, vợt về con trỏ. Quãng dịch chuyển này không tạo cú đánh mới. Khi không có mục tiêu hợp lệ, bạn giữ nguyên năng lượng. Multi Puck chỉ xét đĩa trên nửa sân nhà và ưu tiên cứu gôn trước.
 
 ### Combo Ice Lock + Curve Shot
 

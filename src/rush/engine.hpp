@@ -159,7 +159,20 @@ struct Frame{
     int serveGuard=0;
     float time=0,until=15,remain=0,force=0;
     V impact;
-    float radius()const{return event==0?31:19;}
+#ifdef PUCK_RUSH_CONTACT_LAB
+    bool growPuck=false; // Log Lab cũ dùng kích thước cố định.
+#endif
+    // Chỉ nhịp Động năng tích momentum. Từng đĩa có kích thước riêng, kể cả đĩa ảo.
+    float growth(const Disc& d)const{
+#ifdef PUCK_RUSH_CONTACT_LAB
+        if(!growPuck)return 0;
+#endif
+        return clamp((d.momentum-700)/(maxSpeed-700),0.f,1.f);
+    }
+    float radius(const Disc& d)const{return (event==0?31.f:19.f)*(1+.10f*growth(d));}
+    float visualRadius(const Disc& d)const{return (event==0?31.f:19.f)*(1+.20f*growth(d));}
+    float radius()const{return radius(puck[0]);}
+    float visualRadius()const{return visualRadius(puck[0]);}
     float baseCeiling(const Disc& d,int striker=-1)const{
         int i=striker<0?d.owner:striker;
         if(i<0 || i>1)return maxSpeed;
@@ -169,7 +182,11 @@ struct Frame{
         if(d.power>0)return std::numeric_limits<float>::max();
         return std::max(d.launchLimit,baseCeiling(d,striker));
     }
+#ifdef PUCK_RUSH_CONTACT_LAB
+    float gap()const{return 0;}
+#else
     float gap()const{return event==1?121:81;}
+#endif
     float gate()const{return M+(event==6?std::sin(time*2.35f)*86:0);}
     float edge(int map)const{return map==9?27*(1-std::cos(time*1.2f)):0;}
     V wind()const{return {std::sin(time*1.05f)*290,std::cos(time*.84f)*425};}
@@ -213,7 +230,7 @@ struct Match{
     V previous[2];
     bool replay=false;
     V aim[2];
-    struct Release{int rail=0;float time=0;};
+    struct Release{int rail=0;float time=0;int disc=0;};
     Release release[2];
     int pinch[3]{};
     bool pressing[3][2]{};
@@ -237,6 +254,7 @@ struct Match{
         aiSkill=2.6f-2.25f*adapt.level();
         for(auto& n:pinch)n=0;
         for(auto& pair:pressing)pair[0]=pair[1]=false;
+        grace={};
         for(auto& r:release)r={};
         f.count=cfg.mode==3 || f.event==2?3:1;
         for(int i:{0,1}){
@@ -271,14 +289,14 @@ struct Match{
             if(rank>=best)continue;
             V p=padBound(scene,d.p,side,edge);
             for(int k=0;k<4;++k){
-                float reach=scene.side[side].radiusAt(p.x)+scene.radius(),dy=p.y-d.p.y;
+                float reach=scene.side[side].radiusAt(p.x)+scene.radius(d),dy=p.y-d.p.y;
                 p.x=d.p.x-sign*std::sqrt(std::max(0.f,reach*reach-dy*dy));
             }
-            float radius=scene.side[side].radiusAt(p.x),reach=radius+scene.radius();
+            float radius=scene.side[side].radiusAt(p.x);
             if(p.x<radius || p.x>W-radius || (p.x-W*.5f)*sign>-radius ||
                (scene.side[1-side].p-p).len()<radius+scene.side[1-side].radius())continue;
             bool clear=true;
-            for(int k=0;k<scene.count;++k)if(j!=k && (scene.puck[k].p-p).len()<reach)clear=false;
+            for(int k=0;k<scene.count;++k)if(j!=k && (scene.puck[k].p-p).len()<radius+scene.radius(scene.puck[k]))clear=false;
             if(clear){pad=p;chosen=j;best=rank;}
         }
         return chosen;
@@ -365,8 +383,8 @@ struct Match{
     static V magnetDir(int i,float y){
         return V{i?-1.f:1.f,clamp((y-M)/210.f,-1.f,1.f)*.8f}.unit();
     }
-    static V socketPos(const Frame& scene,int i){
-        return scene.side[i].p+V{(i?-1.f:1.f)*(scene.side[i].radius()+scene.radius()+1),0};
+    static V socketPos(const Frame& scene,int i,int j=0){
+        return scene.side[i].p+V{(i?-1.f:1.f)*(scene.side[i].radius()+scene.radius(scene.puck[j])+1),0};
     }
     static V carrying(V pad,int i,float radius,float padSize=R){
         float x=W/2-padSize-2*radius-2;
@@ -433,8 +451,8 @@ struct Match{
         }
         if(j<0)return;
         auto& d=f.puck[j];
-        s.p=carrying(s.p,i,f.radius(),s.radius());
-        d.p=socketPos(f,i);d.stored=d.v;d.v={};d.holder=i;d.owner=i;
+        s.p=carrying(s.p,i,f.radius(d),s.radius());
+        d.p=socketPos(f,i,j);d.stored=d.v;d.v={};d.holder=i;d.owner=i;
         d.slow=d.frostBoost=-1;d.launchLimit=0;d.power=0;d.clearCurve();d.spin=0;
         holdLeft[i]=holdSteps;s.fx[Magnet]=holdSteps*dt;
         pressing[j][0]=pressing[j][1]=false;pinch[j]=0;
@@ -580,7 +598,7 @@ struct Match{
         const Player& bot=f.side[1];
         V speed=d.preview || d.slow>=0 || d.frostBoost>=0?d.v:d.travel();
         if(d.ice || d.holder>=0 || d.preview)return fallback;
-        float reach=bot.radius()+f.radius();
+        float reach=bot.radius()+f.radius(d);
         // Đĩa đã qua lưng và đang rời gôn. Né sang bên trước khi vòng về,
         // không vung vợt từ phía trước đĩa đẩy ngược vào lưới nhà.
         if(d.p.x>bot.p.x-8 && speed.x<=0 && d.p.x>510){
@@ -595,7 +613,7 @@ struct Match{
         if(speed.x<0 && d.p.x<bot.p.x && d.owner==1)
             return {cfg.bot==reaper?718.f:fallback.x,M+(d.p.y-M)*.27f};
         if(speed.x<90)return fallback;
-        float lo=f.edge(table().map())+f.radius();
+        float lo=f.edge(table().map())+f.radius(d);
         float run=(350+965*level)*(cfg.bot==reaper?1.06f:cfg.bot==0?.92f:1.f);
         float sign=f.side[0].p.y>M?-1.f:1.f;
         if(cfg.bot==maestro && std::abs(guardBias)>.22f)sign=guardBias>0?-1.f:1.f;
@@ -684,7 +702,7 @@ struct Match{
             float horizon=std::max(0.f,foresight[b]+form*(.075f+.085f*fast));
             float t=clamp((x-p.x)/std::max(d.v.x,95.f),0.f,horizon);
             y=p.y+d.v.y*t;
-            float lo=f.radius()+f.edge(table().map());
+            float lo=f.radius(d)+f.edge(table().map());
             for(int i=0;i<5 && (y<lo || y>H-lo);++i)y=y<lo?2*lo-y:2*(H-lo)-y;
             if(b==3)y+=p.y>M?28:-28;
             if((b==reaper || b==maestro) && d.v.x>0){
@@ -736,7 +754,7 @@ struct Match{
             // Tích Curve Shot từ trước, để dành nộ cho nhịp bắt hoặc trả tiếp theo.
             if((q==CurveShot || e==CurveShot) && !s.fx[CurveShot] && d.p.x<500 &&
                s.charge>=cost[q]+cost[e] && randN(100)<65*level)cast(1,q==CurveShot?0:1);
-            bool wide=d.v.x<0 && std::abs(p.y-p.x*d.v.y/d.v.x-f.gate())>f.gap()-f.radius();
+            bool wide=d.v.x<0 && std::abs(p.y-p.x*d.v.y/d.v.x-f.gate())>f.gap()-f.radius(d);
             if(b==reaper && d.owner==1 && p.x>570 && d.v.x<0 && (d.v.x>-740 || wide) &&
                (q==Flash || e==Flash) && s.charge>=cost[Flash] && !s.fx[Flash] && randN(100)<80*level){
                 float saved=aim[1].y;
@@ -761,7 +779,7 @@ struct Match{
         // Cả mép vợt phải ở ngoài vòng giữa. Chừa chỗ cho hai đĩa phụ khi giao.
         if(serve || frame.serveGuard>0)for(int j=0;j<frame.count;++j){
             float y=M+(j==0?0:j==1?-98:98);
-            float gap=r+(j==0?centerRadius:frame.radius()+28);
+            float gap=r+(j==0?centerRadius:frame.radius(frame.puck[j])+28);
             float span=std::sqrt(std::max(0.f,gap*gap-(v.y-y)*(v.y-y)));
             v.x=i?std::max(v.x,W/2+span):std::min(v.x,W/2-span);
         }
@@ -777,16 +795,16 @@ struct Match{
             else x=std::max(0.f,x-dt);
         }
         V target=padBound(f,aim[i],i,edge,phase==Serve);
-        if(f.held(i)>=0)target=carrying(target,i,f.radius(),s.radiusAt(target.x));
+        if(int j=f.held(i);j>=0)target=carrying(target,i,f.radius(f.puck[j]),s.radiusAt(target.x));
         if(s.pass>=0){
             auto& d=f.puck[s.pass];
             float dir=i?-1.f:1.f;
-            if(s.pass>=f.count || d.owner!=i || dir*d.v.x<=0 || dir*(d.p.x-W*.5f)>f.radius())s.pass=-1;
+            if(s.pass>=f.count || d.owner!=i || dir*d.v.x<=0 || dir*(d.p.x-W*.5f)>f.radius(d))s.pass=-1;
         }
         if(s.landing){
             s.landing&=(1<<f.count)-1;
             for(int j=0;j<f.count;++j)
-                if((f.puck[j].p-s.p).len()>s.radius()+f.radius()+1)s.landing&=~(1<<j);
+                if((f.puck[j].p-s.p).len()>s.radius()+f.radius(f.puck[j])+1)s.landing&=~(1<<j);
         }
         if(s.blink>0){
             // Về đúng vị trí chuột mới nhất mà không quét vợt qua đường về.
@@ -794,14 +812,14 @@ struct Match{
                 s.p=target;
                 // Khi trở về trùng đĩa khác, chờ tách hẳn trước khi tính va chạm với đĩa đó.
                 for(int j=0;j<f.count;++j)
-                    if((f.puck[j].p-target).len()<s.radius()+f.radius())s.landing|=1<<j;
+                    if((f.puck[j].p-target).len()<s.radius()+f.radius(f.puck[j]))s.landing|=1<<j;
             }else s.p=padBound(f,s.p,i,edge);
             previous[i]=s.p;s.v={};return;
         }
         // Nhường đúng một hành lang thoát đĩa. Vẫn cho phép rê dọc theo thành.
         auto& block=release[i];
         if((block.time-=dt)>0){
-            float space=s.radius()+2*f.radius()+10;
+            float space=s.radius()+2*f.radius(f.puck[block.disc])+10;
             if(block.rail==1)target.y=std::max(target.y,edge+space);
             if(block.rail==2)target.y=std::min(target.y,H-edge-space);
             if(block.rail==3)target.x=std::max(target.x,space);
@@ -880,7 +898,7 @@ struct Match{
         }
         if(!cfg.tempo || f.time-d.lastBank<.08f)return;
         d.lastBank=f.time;
-        float x=std::min(d.p.x,W-d.p.x)-f.radius(),y=std::min(d.p.y,H-d.p.y)-edge;
+        float x=std::min(d.p.x,W-d.p.x)-f.radius(d),y=std::min(d.p.y,H-d.p.y)-edge;
         float corner=clamp(1-std::max(x,y)/112.f,0.f,1.f);
         d.momentum=std::min(f.ceiling(d),std::max(d.momentum,d.v.len())+50+115*corner);
         d.v=d.v.unit()*d.momentum;
@@ -888,14 +906,43 @@ struct Match{
     // Tìm va chạm sớm nhất theo chuyển động tương đối, kể cả khi điểm cuối đã qua hẳn đĩa.
     struct Touch{int disc=-1;float time=1;V normal{};};
     Touch touch[2];
+    // Cú đánh ở bước k khóa đúng các bước k+1 đến k+n.
+    struct PadGrace{
+        int now=0,until[3][2]{};
+        static int ticks(float speed){
+            return speed<=500?5:speed<=900?4:speed<=1300?3:2;
+        }
+        int left(int disc,int pad)const{return std::max(0,until[disc][pad]-now);}
+        bool active(int disc,int pad)const{return now>0 && now<=until[disc][pad];}
+        void arm(int disc,int pad,float speed){until[disc][pad]=now+ticks(speed);}
+    } grace;
+    bool useGrace=true; // Tắt khi xác minh log phiên bản cũ.
+    unsigned relativePad=0; // Bit 0 cho chủ phòng, bit 1 cho khách.
+    // Chỉ giảm thành phần đang đẩy vào đĩa. Không tự sinh chuyển động trên trục
+    // còn lại, cũng không khuếch đại phần người chơi chủ động rê ra ngoài.
+    static V limitDrag(V path,V n,float advance){
+        V away{path.x*n.x<0?path.x:0,path.y*n.y<0?path.y:0};
+        V inward=path-away;
+        float push=inward.dot(n);
+        return push>0?away+inward*clamp((advance-away.dot(n))/push,0.f,1.f):path;
+    }
+#ifdef PUCK_RUSH_CONTACT_LAB
+    // Chụp ngay hai phía của contact vì tường có thể ghi đè sự kiện trong cùng bước.
+    struct ContactSample{
+        V pad,disc,incoming,outgoing;
+        int serial=0;
+        bool hit=false,blocked=false;
+        int protectedTicks=0;
+    } sample;
+#endif
     static Touch firstTouch(const Frame& frame,V from,V to,float elapsed,int ignore=0,int side=-1){
         Touch hit;
-        float radius=(side<0?R:frame.side[side].radiusAt(from.x))+frame.radius();
-        float growth=side<0?0:frame.side[side].radiusAt(to.x)+frame.radius()-radius;
         for(int j=0;j<frame.count;++j){
             if(ignore & (1<<j))continue;
             auto& d=frame.puck[j];
             if(d.holder>=0)continue;
+            float radius=(side<0?R:frame.side[side].radiusAt(from.x))+frame.radius(d);
+            float growth=side<0?0:frame.side[side].radiusAt(to.x)+frame.radius(d)-radius;
             V rel=d.p-from,travel=to-from-d.travel()*elapsed;
             float a=travel.dot(travel)-growth*growth,b=rel.dot(travel)+radius*growth,c=rel.dot(rel)-radius*radius;
             if(a<1e-9f || b<=0)continue;
@@ -914,7 +961,7 @@ struct Match{
             if(s.ignoreMask() & (1<<j))continue;
             auto& d=f.puck[j];
             V rel=d.p-from;
-            float gap=rel.len()-s.radiusAt(from.x)-f.radius();
+            float gap=rel.len()-s.radiusAt(from.x)-f.radius(d);
             // Khi đang tì, cho vợt đi theo đĩa hoặc trượt ngang. Tách ra rồi mới đánh bồi.
             if(gap>5 || (!d.ice && d.owner!=i))pressing[j][i]=false;
             if(!pressing[j][i])continue;
@@ -922,6 +969,10 @@ struct Match{
             float advance=std::max(0.f,gap+d.travel().dot(n)*dt-.15f);
             float push=path.dot(n);
             if(push>advance){
+                if(relativePad & (1u<<i)){
+                    path=limitDrag(path,n,advance);
+                    continue;
+                }
                 // Đi thẳng theo hướng rê khi đang đẩy gần chính tâm. Chiếu lên tiếp tuyến
                 // ở mọi bước sẽ khuếch đại sai số nhỏ thành cú trượt vòng qua đĩa.
                 V lateral=path-n*push;
@@ -946,6 +997,13 @@ struct Match{
             // Băng cố định tâm đĩa. Chỉ cú đánh mới thay đổi tổng véc-tơ, không cộng lực khi tì.
             if(delta.len()<reach)s.p=padBound(f,d.p-n*reach,i,f.edge(table().map()));
             if(strike>=0 || pressing[index][i])return;
+            if(grace.active(index,i)){
+#ifdef PUCK_RUSH_CONTACT_LAB
+                sample.blocked=true;
+#endif
+                return;
+            }
+            if(useGrace)grace.arm(index,i,0);
             pressing[index][i]=true;
             float force=clamp(-strike*.85f,200.f,1450.f);
             force*=takePower(i,d);
@@ -957,6 +1015,14 @@ struct Match{
         }
         // Không phát thêm âm thanh, tiêu kỹ năng hay cộng động năng khi chỉ đang tì.
         if(strike>=0 || (pressing[index][i] && d.v.dot(n)>=0)){
+            if(delta.len()<reach)d.p=s.p+n*(reach+.15f);
+            return;
+        }
+        // Chỉ bỏ xung lực mới. Vẫn chặn vợt và tách hai vật khi chúng chồng lên nhau.
+        if(grace.active(index,i)){
+#ifdef PUCK_RUSH_CONTACT_LAB
+            sample.blocked=true;
+#endif
             if(delta.len()<reach)d.p=s.p+n*(reach+.15f);
             return;
         }
@@ -1016,6 +1082,7 @@ struct Match{
         if(hit)d.p=d.p+(d.travel()-before)*(dt*(1-touch[i].time));
         if((d.p-s.p).len()<reach)d.p=s.p+n*(reach+.001f);
         s.peak=std::max(s.peak,d.v.len());
+        if(useGrace)grace.arm(index,i,d.travel().len());
         f.sound(2,d.p,clamp(d.v.len()/1250,.25f,1.f));
     }
     void freePuck(Disc& d,int index,float r,float edge){
@@ -1032,7 +1099,7 @@ struct Match{
         if(++pinch[index]<3)return;
         pinch[index]=0;
         int rail=horizontal?(d.p.y<M?1:2):(side?4:3);
-        release[side]={rail,.24f};
+        release[side]={rail,.24f,index};
         float space=s.radius()+2*r+10,wall=edge-r;
         if(rail==1)s.p.y=wall+space;
         if(rail==2)s.p.y=H-wall-space;
@@ -1091,7 +1158,7 @@ struct Match{
                     // Quét chuyển động tương đối để vợt lướt nhanh vẫn phá được bóng ảo.
                     V start=g.p-previous[i],delta=g.travel()*dt-(f.side[i].p-previous[i]);
                     float u=clamp(-start.dot(delta)/std::max(.0001f,delta.dot(delta)),0.f,1.f);
-                    if((start+delta*u).len()<=f.side[i].radius()+f.radius() && (i!=side || u>0))hit=true;
+                    if((start+delta*u).len()<=f.side[i].radius()+f.radius(g) && (i!=side || u>0))hit=true;
                 }
                 if(hit){g={};continue;}
                 play(g,-1);
@@ -1110,14 +1177,27 @@ struct Match{
     void play(Disc& d,int index){
         if(d.holder>=0)return;
         bool real=index>=0;
-        int map=table().map();float r=f.radius(),edge=f.edge(map)+r;
+        int map=table().map();float r=f.radius(d),edge=f.edge(map)+r;
         float startX=d.p.x;
         d.p=d.p+d.travel()*dt;
         if(d.entry)d.entry+=d.entry<0?1:-1;
         if(startX>=500 && d.p.x<500)d.entry=60;
         if(startX<=500 && d.p.x>500)d.entry=-60;
         frostZone(d);
+#ifdef PUCK_RUSH_CONTACT_LAB
+        if(real){
+            sample={f.side[0].p,d.p,d.travel(),{},f.serial};
+            if(grace.active(index,0))sample.protectedTicks=grace.left(index,0)+1;
+        }
+#endif
         if(real)for(int i:{0,1})contact(d,index,i,r);
+#ifdef PUCK_RUSH_CONTACT_LAB
+        if(real){
+            sample.hit=f.serial!=sample.serial && f.noise==2;
+            sample.serial=f.serial;
+            sample.outgoing=d.travel();
+        }
+#endif
         if(d.ice)return;
         if(map==4 || map==5 || map==7 || map==8){
             for(int k=0;k<(map==5?4:2);++k){
@@ -1203,7 +1283,7 @@ struct Match{
                 break;
             }
             distance+=length;
-            bool end=d.p.x<=sim.f.radius() || d.p.x>=W-sim.f.radius();
+            bool end=d.p.x<=sim.f.radius(d) || d.p.x>=W-sim.f.radius(d);
             if(end || (d.p-path.back()).len()>=10)path.push_back(d.p);
             if(end || distance>=3200)break;
         }
@@ -1222,7 +1302,13 @@ struct Match{
             return;
         }
         if(solo)ai();
-        for(int i:{0,1})move(i,remaining);
+        // Độ dời Raw Input cục bộ đã chia theo tick. Đích LAN vẫn nội suy theo khung.
+        move(0,(relativePad&1u)?1:remaining);
+        move(1,remaining);
+#ifdef PUCK_RUSH_CONTACT_LAB
+        // Sân thử chỉ có một đĩa. Bỏ qua va chạm với vợt bên phải, kể cả khi ép sát tường.
+        f.side[1].landing=1;
+#endif
         if(phase==Serve){
             for(auto& s:f.side)s.v={};
             if((timer-=dt)<=0){
@@ -1245,16 +1331,17 @@ struct Match{
                 bool close=false;
                 for(int j=0;j<f.count;++j){
                     V center={500,M+(j==0?0.f:j==1?-98.f:98.f)};
-                    if((v-center).len()<=r+(j?f.radius()+28:centerRadius)+1)close=true;
+                    if((v-center).len()<=r+(j?f.radius(f.puck[j])+28:centerRadius)+1)close=true;
                 }
                 if(!close)blocked=false;
             }
             bool inServeZone=false;
             for(int j=0;j<f.count;++j)
-                if(std::abs(f.puck[j].p.x-500)<centerRadius+f.radius())inServeZone=true;
+                if(std::abs(f.puck[j].p.x-500)<centerRadius+f.radius(f.puck[j]))inServeZone=true;
             if(!blocked || !inServeZone)f.serveGuard=0;
         }
         f.time+=dt;
+        ++grace.now;
         if(cfg.mode==2)chaos();
         bool previewing[3]{},carried[3]{};
         int flyingPower[3]{};
@@ -1267,8 +1354,8 @@ struct Match{
         for(int i:{0,1})attract(i,true);
         for(int i:{0,1})resolvePad(i);
         for(int i:{0,1})if(int j=f.held(i);j>=0){
-            f.side[i].p=carrying(f.side[i].p,i,f.radius(),f.side[i].radius());
-            f.puck[j].p=socketPos(f,i);
+            f.side[i].p=carrying(f.side[i].p,i,f.radius(f.puck[j]),f.side[i].radius());
+            f.puck[j].p=socketPos(f,i,j);
         }
         illusions();
         if(replay && (++tick%4)==0){tape.push_back(f);if(tape.size()>180)tape.pop_front();}
@@ -1276,7 +1363,7 @@ struct Match{
             play(f.puck[i],i);if(phase!=Live)return;
             for(int j=0;j<i;++j){
                 auto& a=f.puck[i];auto& b=f.puck[j];
-                V v=a.p-b.p;float overlap=2*f.radius()-v.len();
+                V v=a.p-b.p;float overlap=f.radius(a)+f.radius(b)-v.len();
                 if(overlap<=0)continue;
                 bool fixedA=a.ice || a.holder>=0,fixedB=b.ice || b.holder>=0;
                 if(fixedA || fixedB){
@@ -1338,6 +1425,13 @@ struct Match{
             if(!s.magnetWaiting && f.held(i)<0)countdown(s.fx[Magnet]);
         }
         for(int j=0;j<f.count;++j)finishFlight(f.puck[j],flyingPower[j]==f.puck[j].power);
+        // Giữ đĩa trong biên khi bán kính vừa tăng sau cú đánh hoặc nảy.
+        for(int j=0;j<f.count;++j){
+            auto& d=f.puck[j];
+            if(!f.growth(d))continue;
+            float r=f.radius(d),edge=f.edge(table().map())+r;
+            d.p={clamp(d.p.x,r,W-r),clamp(d.p.y,edge,H-edge)};
+        }
         for(auto& g:f.ghost)if(g.owner>=0)frostZone(g);
     }
 };

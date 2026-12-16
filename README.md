@@ -1,6 +1,6 @@
-# PixelDeck 2.5.0
+# PixelDeck 2.6.0
 
-Thư viện 5 game chơi đơn offline cho Windows 10/11 x64. [Puck Rush](PUCK_RUSH.md) còn hỗ trợ đấu qua mạng LAN.
+Thư viện 5 game chơi đơn offline cho Windows 10/11 x64. [Puck Rush](docs/rush/PUCK_RUSH.md) còn hỗ trợ đấu qua mạng LAN.
 
 **[Tải trọn bộ 5 game (.zip)](https://github.com/huy15912/1000_GameOffline/releases/latest/download/PixelDeck-Windows-x64.zip)** · [Tải riêng Puck Rush (.zip)](https://github.com/huy15912/1000_GameOffline/releases/latest/download/Puck-Rush-Windows-x64.zip) · [Xem các bản phát hành](https://github.com/huy15912/1000_GameOffline/releases)
 
@@ -8,11 +8,13 @@ Thư viện 5 game chơi đơn offline cho Windows 10/11 x64. [Puck Rush](PUCK_R
 2. Giữ thư mục `games` bên cạnh `PixelDeck.exe`. Mở `PixelDeck.exe`.
 3. Chọn game rồi nhấn **Chơi ngay** hoặc **Enter**. Khi thoát game, thư viện hiện lại.
 
+**Puck Rush 2.6.0** mặc định ẩn chuột khi thi đấu. Trong sảnh, nhấn **F2** để đổi chế độ chuột, **F3** để xem nhật ký. Trong trận, nhấn **Esc** để thả con trỏ, **− / +** để chỉnh độ nhạy và **F7** để chọn độ dài mũi tên.
+
 Nếu chỉ tải Puck Rush, giải nén rồi chạy `Puck Rush.exe`. Nhấn **F3** tại sảnh để xem nhật ký cập nhật. Khi đấu LAN, hãy dùng cùng mạng nội bộ và cùng tệp EXE để vào phòng Fair Play. Hai gói tải ở trên chứa cùng bản Puck Rush.
 
 | Game | Cách chơi |
 | --- | --- |
-| [Puck Rush](PUCK_RUSH.md) | Air hockey với 8 bot, 5 mức khó và chế độ thích nghi. Đấu LAN, cấm/chọn kỹ năng và chọn 1 trong 15 nội tại. Đổi bàn sau mỗi 3 lần ghi bàn của hai bên. |
+| [Puck Rush](docs/rush/PUCK_RUSH.md) | Air hockey với 8 bot, 5 mức khó và chế độ thích nghi. Đấu LAN, cấm/chọn kỹ năng và chọn 1 trong 15 nội tại. Đổi bàn sau mỗi 3 lần ghi bàn của hai bên. |
 | [Skybound](#skybound) | Căn góc phóng máy bay giấy, đón gió và nhặt vàng để bay xa. |
 | [Gemvale](#gemvale) | Ghép vật phẩm, phá băng và hoàn thành 18 màn chơi. |
 | [Neon Bubble Pop](#neon-bubble-pop-111) | Ngắm bắn, nối màu và thả rơi các cụm bóng. |
@@ -25,12 +27,20 @@ Nút **Code → Download ZIP** tải mã nguồn. Nếu muốn tự biên dịch
 .\build-bubble.ps1
 .\build-gemvale.ps1
 .\build-skybound.ps1
-.\build-rush.ps1
+.\tools\rush\build-rush.ps1
 ```
 
 Mã nguồn PixelDeck dùng [giấy phép MIT](LICENSE). Hình vật phẩm, khối và cây trong Gemvale thuộc [Faithful 32x](https://faithfulpack.net/) và có [giấy phép riêng](games/Gemvale/LICENSE.txt). Đây là dự án độc lập, phát hành miễn phí.
 
-Chạy `.\build-rush.ps1 -Test` để kiểm thử Puck Rush và mạng loopback trước khi cài vào `games\Puck Rush`. Thêm `-Stage` để chỉ xuất EXE vào `build`. Game dùng Winsock, IP Helper và BCrypt của Windows.
+Chạy `.\tools\rush\build-rush.ps1 -Test` để kiểm thử Puck Rush và mạng loopback trước khi cài vào `games\Puck Rush`. Thêm `-Stage` để chỉ xuất EXE vào `build`. Game dùng Winsock, IP Helper và BCrypt của Windows.
+
+Chạy `.\tools\rush\build-rush-lab.ps1 -Test` để tạo bản thử va chạm trong `games\Puck Rush\Lab`. Chuột phải lưu sáu giây gần nhất vào thư mục `Puck Rush Logs` cạnh bản thử.
+
+Trong Lab, nhấp trái hoặc bấm **Space** để ẩn con trỏ và lái vợt bằng chuyển động chuột. Bấm **Space** lần nữa để tạm dừng và trả con trỏ. Lab cũng tự thả chuột khi chuyển sang cửa sổ khác. Dùng **− / +** để chỉnh độ nhạy trong phiên, **R** để giao lại và **T** để đổi nhịp. Log ghi độ dịch chuyển được chia cho từng bước vật lý ở `raw_dx`, `raw_dy` và độ nhạy ở `gain_pct`.
+
+Trong nhịp **Động năng** của Lab, từ 700 đến 1.740 px/s động năng tích lũy, đường kính hiển thị của đĩa tăng từ 100% lên 120%, đường kính va chạm tăng từ 100% lên 110%. Log ghi hai bán kính ở `visual_radius` và `hit_radius`. Ở cả hai nhịp, đĩa sáng hơn theo tốc độ thực.
+
+Nhấn **F7** để chuyển giữa tự động và các mức dự báo cố định 3, 6, 9 tick. Ở chế độ tự động, mũi tên dự báo 3 tick dưới 700 px/s, 6 tick từ 700 đến dưới 1.300 px/s và 9 tick từ 1.300 px/s. Dự báo tính cả xoáy và nảy thành, bỏ qua cú đánh sắp tới của vợt. Khi quãng bay quá ngắn, đầu mũi tên nằm ngay ngoài viền đĩa.
 
 ## Thêm game
 

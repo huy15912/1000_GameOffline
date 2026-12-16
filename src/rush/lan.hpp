@@ -51,7 +51,9 @@ struct Packet{
     int8_t viewer=0,locked=0,ready=0,stage=0,turn=-1,choice=-1,swap=0,wrongBuild=0;
     int round=0;
     unsigned revision=0,echo=0;
-    wchar_t label[20]{};
+    // Nhãn tối đa 17 ký tự và dấu kết thúc. Giữ nguyên kích thước gói UDP.
+    wchar_t label[18]{};
+    uint8_t lockTicks[3]{},relative=0;
     V pointer;
     unsigned key[4]{},rejected=0;
     Gear gear;
@@ -150,6 +152,7 @@ struct GuestMotion{
     InputSample confirmed{};
     unsigned arrived=0,lastDraw=0;
     float viewTime=0;
+    uint8_t lockTicks[3]{},relative=0;
     bool live=false;
     void sent(unsigned t,V aim,const unsigned* key,unsigned parry=0){
         pending.push_back({t,aim,{key[0],key[1],parry}});
@@ -160,7 +163,12 @@ struct GuestMotion{
         if(p.state.stage!=1 || p.state.phase!=Live){
             live=false;pending.clear();return;
         }
-        if(!live){viewTime=p.state.f.time;lastDraw=t;}
+        std::copy_n(p.lockTicks,3,lockTicks);
+        relative=p.relative&3;
+        if(!live){
+            unsigned lag=t-p.stamp;
+            viewTime=p.state.f.time+(lag<250?std::min(lag,64u):0u)*.001f;lastDraw=t;
+        }
         live=true;arrived=t;
         while(!pending.empty() && int(p.stamp-pending.front().stamp)>=0)pending.pop_front();
     }
@@ -173,24 +181,31 @@ struct GuestMotion{
         float desired=state.f.time+ahead;
         viewTime+=elapsed;
         float error=desired-viewTime;
-        viewTime=std::abs(error)>.024f?desired:viewTime+error*.22f;
-        int steps=clamp(int(std::round((viewTime-state.f.time)/dt)),0,15);
+        // Chỉnh dần sai lệch đồng hồ khi gói đến dồn. Không lùi hình vì một mẫu ping thấp.
+        viewTime=std::abs(error)>.024f?desired:viewTime+clamp(error*.09f,-elapsed*.12f,elapsed*.12f);
+        float tickPosition=clamp((viewTime-state.f.time)/dt,0.f,15.f);
+        int steps=int(std::ceil(tickPosition));
         if(!pending.empty())steps=std::max(1,steps);
         if(!steps)return state.f;
         Match sim;
         sim.solo=false;sim.phase=Live;sim.cfg=state.cfg;sim.f=state.f;
+        sim.relativePad=relative;
         for(int i:{0,1}){
-            sim.gear[i]=state.gear[i];sim.aim[i]=state.f.side[i].p;
+            sim.gear[i]=state.gear[i];
+            auto& player=state.f.side[i];
+            sim.aim[i]=player.blink?player.flashFrom:player.p;
             if(state.f.held(i)>=0)sim.holdLeft[i]=int(std::round(state.f.side[i].fx[Magnet]/dt));
             for(int j=0;j<state.f.count;++j){
+                sim.grace.until[j][i]=std::min(5,(lockTicks[j]>>(4*i))&15);
                 auto& d=state.f.puck[j];
-                sim.pressing[j][i]=d.owner==i && (d.p-sim.aim[i]).len()<=state.f.side[i].radius()+state.f.radius()+1;
+                sim.pressing[j][i]=d.owner==i && (d.p-player.p).len()<=state.f.side[i].radius()+state.f.radius(d)+1;
             }
         }
         // Phát lại các lần rê và bấm phím chưa được xác nhận, đúng thứ tự gửi.
         sim.aim[1]=confirmed.aim;
         InputSample last=confirmed;
         auto it=pending.begin();
+        Frame before;
         for(int step=steps;step>0 && sim.phase==Live;--step){
             while(it!=pending.end() && (step==1 || (t-it->stamp)*.001f>=(step-1)*dt)){
                 sim.aim[1]=it->aim;
@@ -199,10 +214,22 @@ struct GuestMotion{
                 if(it->keys[2]!=last.keys[2])sim.tryParry(1);
                 last=*it++;
             }
+            if(step==1)before=sim.f;
             sim.step();
         }
         // Bàn thắng, âm thanh và biến cố phải được chủ phòng xác nhận.
         if(sim.phase!=Live || sim.f.event!=state.f.event)return state.f;
+        // Nội suy phần lẻ của tick cuối. Cú đánh, nảy tường và dịch chuyển phải hiện ngay.
+        if(before.serial==sim.f.serial && tickPosition>0){
+            float u=clamp(tickPosition-(steps-1),0.f,1.f);
+            for(int j=0;j<7;++j){
+                if(!before.visible(j) || !sim.f.visible(j))continue;
+                const Disc& from=*before.visible(j);
+                Disc& to=j<3?sim.f.puck[j]:sim.f.ghost[j-3];
+                if(to.holder<0 && !to.ice && to.owner==from.owner && (to.p-from.p).len()<48)
+                    to.p=from.p+(to.p-from.p)*u;
+            }
+        }
         sim.f.serial=state.f.serial;sim.f.noise=state.f.noise;
         sim.f.impact=state.f.impact;sim.f.force=state.f.force;
         return sim.f;
@@ -319,6 +346,7 @@ class Lan{
             }
         }else{
             if(p.stage!=1)return;
+            game.relativePad=(game.relativePad&1u)|(p.relative&2u);
             game.aim[1]={clamp(p.pointer.x,500.f,W),clamp(p.pointer.y,0.f,H)};
             int first=firstSlot(game);
             for(int k:{first,1-first,2,3})if(p.key[k]!=peer.keys[k]){
@@ -379,6 +407,7 @@ public:
     Frame playingFrame(){return viewer?snap.f:motion.draw(snap,now());}
     Gear kit;
     wstring note,addresses;
+    bool relativeMouse=false;
     V target{878,M};unsigned key[4]{};
     std::vector<Room> rooms;
     explicit Lan(BuildId build=localBuild()):identity(build){
@@ -429,7 +458,7 @@ public:
             int n=recvfrom(fd,(char*)&p,sizeof(p),0,(sockaddr*)&a,&len);
             if(n<0)break;
             if(n!=p.bytes() || p.magic!=signature)continue;
-            p.label[19]=p.state.names[0][17]=p.state.names[1][17]=0;
+            p.label[17]=p.state.names[0][17]=p.state.names[1][17]=0;
             if(mode==Host)hostIn(p,a,game);else guestIn(p,a);
         }
         unsigned t=now();
@@ -454,13 +483,17 @@ public:
                     mode==Guest && !viewer && !std::equal(key,key+4,sentKeys));
         unsigned period=mode==Connecting?250u:!playing?55u:mode==Host?8u:viewer?200u:4u;
         if(!urgent && t-lastTx<period)return;
-        lastTx=t;Packet p{};p.room=room;
+        // Giữ nhịp gửi đều khi một khung hình đến muộn, không gửi bù hàng loạt.
+        lastTx=playing && !urgent && t-lastTx<2*period?lastTx+period:t;
+        Packet p{};p.room=room;
         if(mode==Host){
             if(snap.stage==1 || snap.stage==2){
                 snap.phase=game.phase;snap.scorer=game.scorer;snap.timer=game.timer;
                 snap.f=game.view();
             }
             p.kind=State;p.state=snap;p.build=identity;p.echo=t;
+            p.relative=uint8_t(game.relativePad);
+            for(int j=0;j<3;++j)p.lockTicks[j]=uint8_t(game.grace.left(j,0)|(game.grace.left(j,1)<<4));
             // Không truyền bộ kỹ năng tự chọn cho đối thủ và khán giả trước trận.
             bool hide=!snap.stage || (snap.stage==drafting && !snap.draft.complete());
             bool watchDue=!playing || urgent || t-lastWatch>=33;
@@ -482,6 +515,7 @@ public:
             p.build=identity;p.stage=snap.stage;p.revision=snap.revision;p.echo=echo;
             p.turn=snap.draft.turn;p.choice=int8_t(choice);p.swap=swap;
             p.viewer=viewer;p.pointer=target;p.round=snap.cfg.round;
+            p.relative=relativeMouse?2:0;
             p.stamp=t;std::copy_n(key,4,sentKeys);
             if(mode==Guest && playing && !viewer && snap.phase==Live)motion.sent(t,target,key,key[3]);
             label(p.label,name);std::copy_n(key,4,p.key);

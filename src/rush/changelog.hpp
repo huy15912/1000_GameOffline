@@ -10,7 +10,21 @@ struct ChangePage {
     ChangeItem items[4];
 };
 inline constexpr ChangePage changes[]={
-    {20500,L"Điểm mới",L"Reaper và bảng đấu mới",{
+    {20600,L"Điểm mới",L"Điều khiển vợt và đường bay",{
+        {L"Ẩn chuột mặc định",
+         L"Rê để lái vợt, nhấn − hoặc + để chỉnh độ nhạy. Esc trả lại con trỏ.",
+         L"Thích cách cũ? Chọn Cài đặt → Chế độ chuột → Hiện chuột."},
+        {L"Flash theo tay bạn",
+         L"Sau 0,1 giây, vợt về vị trí cũ cộng phần bạn vừa rê khi ẩn chuột.",
+         L"Khi hiện chuột, vợt về con trỏ. Đường về không tạo thêm cú đánh."},
+        {L"Đọc hướng đĩa ở tốc độ cao",
+         L"F7 đổi dự báo giữa tự động và 3, 6, 9 tick. Đĩa sáng hơn khi bay nhanh.",
+         L"Ở nhịp Động năng, đĩa to hơn tối đa 20%, vùng va chạm rộng hơn 10%."},
+        {L"Giảm đánh dồn và khựng hình khi đấu LAN",
+         L"Sau cú đánh, cùng vợt phải chờ 2–5 tick để đánh lại. Nảy tường không tính.",
+         L"Máy khách vẽ chuyển động giữa các tick và nhận thời gian chờ từ chủ phòng."}
+    }},
+    {20500,L"Reaper và HUD",L"Reaper và bảng đấu mới",{
         {L"Reaper biết tận dụng góc trống",
          L"Reaper canh điểm đón và dùng Flash đánh bồi cả khi cú trước đi chệch gôn.",
          L"Muốn thử sức tối đa, chọn Reaper mức 5 và tắt Thích nghi."},

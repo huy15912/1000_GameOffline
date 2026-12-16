@@ -5,6 +5,8 @@
 #include "rush/passives.hpp"
 #include "rush/bot_art.hpp"
 #include "rush/changelog.hpp"
+#include "rush/lab_mouse.hpp"
+#include "rush/lab_puck.hpp"
 namespace {
 using namespace rush;
 enum Screen{Home,Practice,Create,Find,Waiting,Play,Score,Locker,Help,Options,Skills,DraftRoom,Passives,Opponents,Changelog};
@@ -12,14 +14,14 @@ enum Op{Back=1,Single,Duel,Custom,How,Opt,Mute,Go,NewRoom,Ready,Watch,Manual,Roo
     Arena,Rule,Tempo,GoalCount,Bot,Adapt,PowerQ,PowerE,Skin,Trail,Burst,Again,Skip,Pause,Resume,ExitGame,
     Sfx,Music,Motion,Fps,Cap,Full,MapToggle,MapPos,ReplayToggle,RoomPrev,RoomNext,Equip,Card=48,Pick=60,
     FairToggle=100,DraftToggle,ConfirmDraft,SwapDraft,LobbyMap,LobbyRule,LobbyTempo,DraftCard=120,ChoosePassive=140,PassiveCard=150,
-    PrevArena=170,BotShuffle,LevelShuffle,Strength,ApplyBot,BotCard=180,OpenChanges=200,ChangeTab};
+    PrevArena=170,BotShuffle,LevelShuffle,Strength,ApplyBot,MouseMode,GuideLength,BotCard=180,OpenChanges=200,ChangeTab};
 constexpr float radarW=186,radarH=94;
 constexpr Point places[]={{587,5},{12,94},{1162,94},{12,610},{1162,610}};
 constexpr const wchar_t* locations[]={L"Giữa phía trên",L"Trên trái",L"Trên phải",L"Dưới trái",L"Dưới phải",L"Tùy chỉnh"};
 struct Button{Rect rect;int op;};
 struct Dust{V p,v;float life,size;Color color;};
 constexpr int rates[]={60,90,120,144,165,240};
-struct Rush final:Window{
+struct Rush:Window{
     Art a;Sound audio;Lan lan;Match match;
     Frame guestFrame;
     Config setup;Gear kit{{0,1},0,0,0,Spammer};
@@ -31,6 +33,9 @@ struct Rush final:Window{
     bool shiftDown=false;
     float previewStart=0;
     Preferences prefs{L"PuckRush"};
+    LabMouse padMouse;
+    PuckGuide arrows;
+    bool hidden=prefs.read(L"HiddenMouse",1)!=0,rawReady=false,inSystemMenu=false;
     bool unread=prefs.read(L"ChangelogSeen")<gameVersion;
     int chapter=0,wheelDelta=0;
     int page=Home,backTo=Home,focus=0,pressed=0,edit=0,offset=0,rate=3,fps=0,singleRound=0;
@@ -78,6 +83,7 @@ struct Rush final:Window{
         if(GetCapture()==hwnd)ReleaseCapture();
     }
     int hover()const{for(auto it=buttons.rbegin();it!=buttons.rend();++it)if(inside(it->rect,mouse()))return it->op;return 0;}
+    bool hidePointer()const override{return padMouse.active;}
     bool clickable()const override{return hover()!=0;}
     int me()const{return !solo && lan.mode==Lan::Guest?1:0;}
     bool spectator()const{return !solo && lan.mode==Lan::Guest && lan.viewer;}
@@ -104,7 +110,50 @@ struct Rush final:Window{
         WritePrivateProfileStringW(L"PuckRush",L"Nick",nick.c_str(),prefs.path.c_str());
     }
     void notice(wstring s){msg=s;toast=2.4f;}
+    void togglePause(){
+        endDrag();paused=!paused;
+        if(paused)padMouse.release(hwnd,true);
+    }
+    void syncPointer(){
+        bool need=hidden && page==Play && !paused && !spectator() && !inSystemMenu &&
+                  hwnd && GetForegroundWindow()==hwnd && !IsIconic(hwnd);
+        if(!need){
+            if(padMouse.active)padMouse.release(hwnd,true);
+        }
+        else if(!padMouse.active && (!rawReady || !padMouse.capture(hwnd))){
+            hidden=false;moved=false;
+            notice(L"Không khóa được chuột. Đã chuyển sang hiện con trỏ.");
+        }
+        lan.relativeMouse=hidden;
+        match.relativePad=(match.relativePad&2u)|unsigned(hidden);
+    }
+    // Khi Flash đang chặn đĩa, chỉ dịch điểm trở về theo tay. Không lấy vị trí
+    // dịch chuyển tạm thời làm gốc rê và không cộng quãng đường Flash vào lực.
+    void steerLocal(int remaining){
+        auto& s=match.f.side[0];
+        V origin=s.blink?match.aim[0]:s.p;
+        V v=LabMotion::target(origin,padMouse.motion.take(remaining),padMouse.motion.percent);
+        match.aim[0]=Match::padBound(match.f,v,0,match.f.edge(match.table().map()),match.phase==Serve);
+    }
+    void steerGuest(){
+        bool serve=lan.snap.phase==Serve;
+        const Frame& f=serve?lan.snap.f:guestFrame;
+        const auto& s=f.side[1];
+        if(serve && lastPhase!=Serve){lan.target=s.p;padMouse.clear();}
+        V raw=court().direction(padMouse.motion.take(1));
+        V next=LabMotion::target(lan.target,raw,padMouse.motion.percent);
+        next=Match::padBound(f,next,1,f.edge(cfg().map()),serve);
+        if(int j=f.held(1);j>=0)
+            next=Match::carrying(next,1,f.radius(f.puck[j]),s.radiusAt(next.x));
+        // Giữ đích ảo trong nửa sân. Khi Flash bay ra, không quét đường về qua đĩa.
+        if(!serve && !s.blink){
+            auto hit=Match::firstTouch(f,s.p,next,0,s.ignoreMask(),1);
+            next=s.p+(next-s.p)*hit.time;
+        }
+        lan.target=next;moved=true;
+    }
     void show(int n){
+        if(n!=Play)padMouse.release(hwnd,true);
         endDrag();
         if(dragLevel){dragLevel=false;if(GetCapture()==hwnd)ReleaseCapture();}
         page=n;age=0;focus=pressed=edit=0;buttons.clear();paused=false;
@@ -117,7 +166,9 @@ struct Rush final:Window{
         for(int i:{0,1}){casts[i]={};parryHud[i]={};}
         for(auto& path:tracks)path.clear();
         hit=flash=bank=0;lastSerial=0;lastPhase=Serve;dust.clear();moved=false;
-        lan.target={878,M};
+        lan.target={878,M};padMouse.clear();
+        guestFrame=lan.snap.f;
+        if(me() && !spectator())lan.target=guestFrame.side[1].p;
     }
     void enterDraft(){
         if(nextFirst<0)nextFirst=match.randN(2);
@@ -272,7 +323,7 @@ struct Rush final:Window{
             if(page==Passives){show(passiveFrom);break;}
             if(page==Home){PostMessageW(hwnd,WM_CLOSE,0,0);break;}
             if(page==Help||page==Locker||page==Options){if(nick.empty())nick=L"Player";save();show(backTo);}
-            else if(page==Play){endDrag();paused=!paused;}
+            else if(page==Play){togglePause();}
             else if(page==Create){setup.round=singleRound;show(Find);}
             else leave();
             break;
@@ -343,7 +394,14 @@ struct Rush final:Window{
         case Burst:rotate(kit.burst,6,d);break;
         case Skip:if(spectator())break;
             if(!solo && lan.mode==Lan::Guest)++lan.key[2];else match.skip();break;
-        case Pause:case Resume:endDrag();paused=!paused;break;
+        case Pause:case Resume:togglePause();break;
+        case MouseMode:
+            hidden=!hidden;prefs.save(L"HiddenMouse",hidden);break;
+        case GuideLength:
+            arrows.fixedTicks=(arrows.fixedTicks+12+3*d)%12;
+            prefs.save(L"GuideTicks",arrows.fixedTicks);
+            if(page==Play)notice(L"Mũi tên   ·   "+guideLabel());
+            break;
         case MapToggle:
             endDrag();overview=!overview;prefs.save(L"Radar",overview);break;
         case MapPos:
@@ -373,10 +431,12 @@ struct Rush final:Window{
     void cast(int k){
         if(page!=Play||paused||spectator())return;
         if(!cfg().powers()){notice(L"Luật này tắt kỹ năng");return;}
-        if(moved){
+        if(!hidden && moved){
             if(me())lan.target=a.unproj(pointerAim);
             else match.aim[0]=a.unproj(pointerAim);
         }
+        if(hidden && !me() && gear(0).skill[k]==Flash && !match.f.side[0].blink)
+            match.aim[0]=match.f.side[0].p;
         if(!solo && lan.mode==Lan::Guest)++lan.key[k];
         else if(!match.cast(me(),k) && (match.phase==Live || (match.phase==Serve && gear(me()).skill[k]==Magnet)))
             missedSkill(k,match.f.side[me()]);
@@ -447,7 +507,9 @@ struct Rush final:Window{
                 auto p=disc->p;
                 if(!tail.empty() && (p-tail.back()).len()>152)tail.clear();
                 if(tail.empty() || (p-tail.back()).len()>3)tail.push_back(p);
-                while(tail.size()>23)tail.pop_front();
+                // Giới hạn cả độ dài và số mẫu để vệt ở 60 FPS không dài hơn lúc 240 FPS.
+                while(tail.size()>1 && (tail.size()>9 || (tail.front()-p).len()>disc->travel().len()*(8*dt)+3))
+                    tail.pop_front();
             }
         }
         if(phase==Replay || lastSerial==f.serial)return;
@@ -466,18 +528,31 @@ struct Rush final:Window{
         age+=delta;t+=delta;toast-=delta;hit-=delta;flash-=delta;quiet-=delta;
         if(lan.mode!=Lan::Off)net();
         if(page==DraftRoom)updateDraft();
+        syncPointer();
         if(page==Play && !(paused && solo)){
-            if(!paused && moved && !spectator()){
+            if(!hidden && !paused && moved && !spectator()){
                 auto v=a.unproj(pointerAim);
                 if(me())lan.target=v;else match.aim[0]=v;
             }
             if(solo || lan.mode==Lan::Host){
                 bank+=delta;
                 int remaining=int(bank/dt);
-                while(remaining>0){bank-=dt;match.step(remaining--);}
+                while(remaining>0){
+                    bank-=dt;
+                    if(hidden){
+                        if(match.phase==Serve || match.phase==Live)steerLocal(remaining);
+                        else padMouse.clear();
+                    }
+                    match.step(remaining);
+                    --remaining;
+                }
                 animate(match.f,match.phase);
                 if(match.phase==Over)done();
             }else{
+                if(hidden && !spectator()){
+                    if(lan.snap.phase==Live || lan.snap.phase==Serve)steerGuest();
+                    else padMouse.clear();
+                }
                 lan.transmit(match);
                 guestFrame=lan.playingFrame();
                 animate(guestFrame,lan.snap.phase);
@@ -606,7 +681,7 @@ struct Rush final:Window{
         wstring edition=entry.version<=20101?L"PIXELDECK  ":entry.version==gameVersion?L"PUCK RUSH  ":L"ĐẾN BẢN PUCK RUSH  ";
         txt(461,162,580,34,edition+versionText(entry.version),15,tint,800);
         txt(460,193,736,50,entry.title,30,white,800);
-        if(chapter<2)helmet(a,chapter?maestro:reaper,{1228,204},.79f);
+        if(chapter==1 || chapter==2)helmet(a,chapter==2?maestro:reaper,{1228,204},.79f);
         else emblem(1209,190,1.05f);
         for(int j=0;j<4;++j){
             auto& row=entry.items[j];
@@ -1099,21 +1174,25 @@ struct Rush final:Window{
             txt(160,y,1115,77,hints[i],19,white,550);
         }
     }
+    wstring guideLabel()const{return arrows.fixedTicks?to_wstring(arrows.fixedTicks)+L" tick":wstring(L"Tự động");}
     void options(){
         top(L"Cài đặt",L"Nhấp trái để tăng, nhấp phải để giảm. Thiết lập được lưu khi quay lại.");
         txt(88,166,520,42,L"TRẬN ĐẤU",17,lime,800);
         txt(700,166,520,42,L"HÌNH ẢNH & ÂM THANH",17,cyan,800);
-        choice(MapToggle,84,224,574,L"Minimap   [N]",overview?L"Bật":L"Tắt");
-        choice(MapPos,84,305,574,L"Vị trí bản đồ",locations[preset],L"Trong trận, nhấn Esc rồi kéo bản đồ đến vị trí bất kỳ.");
-        choice(ReplayToggle,84,409,574,L"Phát lại   [R]",match.replay?L"Bật":L"Tắt",L"Khi chơi LAN, chủ phòng chọn cho cả trận.");
-        choice(Motion,84,512,574,L"Chuyển động",reduced?L"Giảm":L"Đầy đủ");
-        choice(Bot,84,586,574,L"Đối thủ Single",botSummary());
-        choice(Sfx,701,224,574,L"Âm lượng",to_wstring(audio.volume)+L"%");
-        choice(Music,701,305,574,L"Nhạc sân đấu",audio.music?L"Bật":L"Tắt");
-        choice(Cap,701,386,574,L"Giới hạn FPS",to_wstring(rates[rate]));
-        choice(Fps,701,467,574,L"Hiện FPS",showFps?L"Bật":L"Tắt");
-        choice(Full,701,548,574,L"Toàn màn hình",fullscreen?L"Bật":L"Tắt");
-        btn(Back,84,667,1191,72,L"Xong",true,22);
+        choice(MouseMode,84,205,574,L"Chế độ chuột",hidden?L"Ẩn chuột":L"Hiện chuột",
+            hidden?L"Rê chuột để lái vợt. Dùng − / + trong trận để chỉnh độ nhạy.":L"Vợt đi theo con trỏ trên sân.");
+        choice(GuideLength,84,299,574,L"Mũi tên   [F7]",guideLabel());
+        choice(MapToggle,84,373,574,L"Minimap   [N]",overview?L"Bật":L"Tắt");
+        choice(MapPos,84,447,574,L"Vị trí bản đồ",locations[preset]);
+        choice(ReplayToggle,84,521,574,L"Phát lại   [R]",match.replay?L"Bật":L"Tắt");
+        choice(Bot,84,595,574,L"Đối thủ Single",botSummary());
+        choice(Sfx,701,205,574,L"Âm lượng",to_wstring(audio.volume)+L"%",L"Nhấn M để bật hoặc tắt tiếng.");
+        choice(Music,701,299,574,L"Nhạc sân đấu",audio.music?L"Bật":L"Tắt");
+        choice(Cap,701,373,574,L"Giới hạn FPS",to_wstring(rates[rate]));
+        choice(Fps,701,447,574,L"Hiện FPS",showFps?L"Bật":L"Tắt");
+        choice(Full,701,521,574,L"Toàn màn hình",fullscreen?L"Bật":L"Tắt");
+        choice(Motion,701,595,574,L"Chuyển động",reduced?L"Giảm":L"Đầy đủ");
+        btn(Back,84,677,1191,72,L"Xong",true,22);
     }
     static constexpr Color gold=0xffd730,ink=0x060c18;
     void minimap(const Frame& f,int map){
@@ -1185,6 +1264,7 @@ struct Rush final:Window{
         }
         for(int i=0;i<7;++i)if(auto disc=f.visible(i)){
             auto& p=*disc;auto& path=tracks[i];
+            if(lastPhase==Live || lastPhase==Replay)arrows.draw(a,f,cfg(),p);
             int owner=p.owner==1?1:0,style=gear(owner).trail;
             for(int j=1;!p.ice && !reduced && j<int(path.size());++j){
                 float k=float(j)/path.size();
@@ -1234,10 +1314,10 @@ struct Rush final:Window{
         for(int i=6;i>=0;--i)if(auto disc=f.visible(i)){
             auto& d=*disc;
             if(d.ice){
-                iceDisc(a,d.p,f.radius(),float(d.ice)/iceSteps,d.stored);
+                iceDisc(a,d.p,f.visualRadius(d),float(d.ice)/iceSteps,d.stored);
                 if(d.iceStriker>=0 && d.stored.x*(d.iceStriker?-1.f:1.f)>0){
                     float curve=f.side[d.iceStriker].fx[CurveShot];
-                    if(curve>0)chargeArc(a,d.p,f.radius()+23,curve/life[CurveShot]);
+                    if(curve>0)chargeArc(a,d.p,f.visualRadius(d)+23,curve/life[CurveShot]);
                 }
                 Point p=a.proj(d.p);
                 float x=p.x-28,y=p.y+(d.p.y<M?48:-84);
@@ -1247,7 +1327,7 @@ struct Rush final:Window{
                 txt(x,y,56,29,to_wstring(tenths/10)+L","+to_wstring(tenths%10)+L"s",16,iceBlue,800,center);
             }else{
                 if(!reduced)shatter(a,a.proj(thaw[i].origin),t-thaw[i].start);
-                if(d.preview)chargeArc(a,d.p,f.radius()+10,float(d.preview)/previewSteps);
+                if(d.preview)chargeArc(a,d.p,f.visualRadius(d)+10,float(d.preview)/previewSteps);
                 if(d.dash && !d.preview && !reduced){
                     V u=d.v.unit(),normal{-u.y,u.x};
                     for(int s:{-1,0,1}){
@@ -1259,7 +1339,7 @@ struct Rush final:Window{
                     Color c=skills[Magnet].color;
                     float force=launchFactor(f.side[d.holder].fx[Magnet]);
                     skillArrow(a,a.proj(d.p),a.proj(d.p+Match::magnetDir(d.holder,d.p.y)*(90*force)),c,4);
-                    a.loop(d.p,f.radius()+7,c,3);
+                    a.loop(d.p,f.visualRadius(d)+7,c,3);
                 }
                 if(d.power>0){
                     float fraction=float(d.power)/powerSteps;
@@ -1267,16 +1347,16 @@ struct Rush final:Window{
                     if(!reduced && !d.preview){
                         V back=d.v.unit()*-1.f,normal{-back.y,back.x};
                         for(int side:{-1,1}){
-                            V v=d.p+normal*(side*f.radius()*.74f);
+                            V v=d.p+normal*(side*f.visualRadius(d)*.74f);
                             a.bar(v,v+back*(28+45*fraction),orange,4,.8f);
                         }
                     }
-                    chargeArc(a,d.p,f.radius()+(d.preview?21:13),fraction,orange);
+                    chargeArc(a,d.p,f.visualRadius(d)+(d.preview?21:13),fraction,orange);
                 }
-                if(d.slow>=0)a.loop(d.p,f.radius()+6,iceBlue,3);
-                else if(d.frostBoost>=0)a.loop(d.p,f.radius()+6,iceBlue,2,.7f);
-                a.puck(d.p,f.radius(),d.slow>=0?iceBlue:d.dash?skills[Dash].color:lime);
-                if(!spectator() && f.source[me()]==i)a.loop(d.p,f.radius()+9,skills[Illusion].color,3);
+                if(d.slow>=0)a.loop(d.p,f.visualRadius(d)+6,iceBlue,3);
+                else if(d.frostBoost>=0)a.loop(d.p,f.visualRadius(d)+6,iceBlue,2,.7f);
+                PuckGuide::puck(a,f,d,d.slow>=0?iceBlue:d.dash?skills[Dash].color:lime);
+                if(!spectator() && f.source[me()]==i)a.loop(d.p,f.visualRadius(d)+9,skills[Illusion].color,3);
             }
         }
     }
@@ -1434,15 +1514,15 @@ struct Rush final:Window{
             float fraction=phase==Serve?1.f:Match::firstTouch(f,from,to,0,f.side[1].ignoreMask(),1).time;
             f.side[1].p=from+(to-from)*fraction;
             if(int j=f.held(1);j>=0){
-                f.side[1].p=Match::carrying(f.side[1].p,1,f.radius(),f.side[1].radius());
-                f.puck[j].p=Match::socketPos(f,1);
+                f.side[1].p=Match::carrying(f.side[1].p,1,f.radius(f.puck[j]),f.side[1].radius());
+                f.puck[j].p=Match::socketPos(f,1,j);
             }
         }
         a.board(c.map(),f,clock,intro>0?0:scale);
         if(phase==Serve || f.serveGuard){
             a.disc({500,M},centerRadius,cyan,.06f);
             a.loop({500,M},centerRadius,cyan,3,.78f);
-            for(int j=1;j<f.count;++j)a.loop({500,M+(j==1?-98.f:98.f)},f.radius()+28,cyan,2,.55f);
+            for(int j=1;j<f.count;++j)a.loop({500,M+(j==1?-98.f:98.f)},f.radius(f.puck[j])+28,cyan,2,.55f);
         }
         effects(f,clock);
         bool middle=overview && radar.y<85 && radar.x<785 && radar.x+radarW>575;
@@ -1558,6 +1638,7 @@ struct Rush final:Window{
     }
     void key(int k){
         if(k==VK_ESCAPE){if(edit)edit=0;else action(Back);return;}
+        if(k==VK_F11 && hwnd){toggleFullscreen();return;}
         if(edit){
             if(k==VK_RETURN)edit=0;
             if(k==VK_BACK && !field(edit).empty())field(edit).pop_back();
@@ -1648,6 +1729,14 @@ struct Rush final:Window{
             if(k==VK_RETURN)action(Go);
             if(k==VK_LEFT || k==VK_RIGHT)action(Arena,k==VK_RIGHT?1:-1);
         }else if(page==Play){
+            if(k==VK_F7)action(GuideLength);
+            if(k==VK_F6){action(Cap);prefs.save(L"Rate",rate);notice(to_wstring(rates[rate])+L" FPS");}
+            int adjust=(k==VK_ADD||k==VK_OEM_PLUS)-(k==VK_SUBTRACT||k==VK_OEM_MINUS);
+            if(adjust && hidden && !spectator()){
+                int& gain=padMouse.motion.percent;
+                gain=clamp(gain+5*adjust,5,300);prefs.save(L"MouseGain",gain);
+                notice(L"Độ nhạy vợt   ·   "+to_wstring(gain)+L"%");
+            }
             if(k=='N')action(MapToggle);
             if(k=='R')action(ReplayToggle);
             if(k=='Q' || k=='E')cast(k=='E');
@@ -1659,6 +1748,20 @@ struct Rush final:Window{
     }
     LRESULT handle(UINT m,WPARAM w,LPARAM l)override{
         switch(m){
+        case WM_INPUT:
+            if(GET_RAWINPUT_CODE_WPARAM(w)==RIM_INPUT)padMouse.read(l);
+            return DefWindowProcW(hwnd,m,w,l);
+        case WM_ENTERSIZEMOVE:case WM_ENTERMENULOOP:
+            inSystemMenu=true;padMouse.release(hwnd,false);break;
+        case WM_EXITSIZEMOVE:case WM_EXITMENULOOP:
+            inSystemMenu=false;break;
+        case WM_MOVE:case WM_SIZE:
+            if(padMouse.active && !padMouse.center(hwnd))padMouse.release(hwnd,false);
+            break;
+        case WM_ACTIVATE:
+            if(LOWORD(w)==WA_INACTIVE)padMouse.release(hwnd,false);
+            break;
+        case WM_CANCELMODE:case WM_CLOSE:padMouse.release(hwnd,false);break;
         case WM_CHAR:
             if(edit && w>=32 && w<0xd800 && field(edit).size()<16){
                 if(edit!=Ip || (w>='0' && w<='9') || w=='.')field(edit)+=wchar_t(w);
@@ -1690,7 +1793,7 @@ struct Rush final:Window{
                 radar={clamp(mouse().x-grab.x,0.f,1360-radarW),clamp(mouse().y-grab.y,0.f,800-radarH)};
                 preset=5;return 0;
             }
-            if(page==Play && !paused && !spectator()){
+            if(page==Play && !hidden && !paused && !spectator()){
                 pointerAim=mouse();moved=true;
             }
             return 0;
@@ -1709,18 +1812,20 @@ struct Rush final:Window{
             if(dragMap){endDrag();return 0;}
             int n=pressed;pressed=0;if(n && n==hover())action(n);return 0;
         }
-        case WM_RBUTTONUP:{int n=hover();if((n>=Arena && n<=Burst) || (n>=LobbyMap && n<=LobbyTempo) || n==Sfx || n==Cap || n==MapPos)action(n,-1);return 0;}
+        case WM_RBUTTONUP:{int n=hover();if((n>=Arena && n<=Burst) || (n>=LobbyMap && n<=LobbyTempo) || n==Sfx || n==Cap || n==MapPos || n==GuideLength)action(n,-1);return 0;}
         case WM_CAPTURECHANGED:dragLevel=false;endDrag();break;
-        case WM_KILLFOCUS:if(dragLevel){dragLevel=false;ReleaseCapture();}shiftDown=false;endDrag();pressed=0;if(page==Play && solo && !testing)paused=true;break;
+        case WM_KILLFOCUS:padMouse.release(hwnd,false);if(dragLevel){dragLevel=false;ReleaseCapture();}shiftDown=false;endDrag();pressed=0;if(page==Play && solo && !testing)paused=true;break;
         case WM_SETCURSOR:
             if(page==Play && paused && overview && (dragMap || inside(mapArea(),mouse()))){SetCursor(LoadCursorW(nullptr,IDC_SIZEALL));return TRUE;}
-            if(page==Play && !paused && !spectator() && !hover() && LOWORD(l)==HTCLIENT){SetCursor(nullptr);return TRUE;}
             break;
         }
         return Window::handle(m,w,l);
     }
     int run(int mode,wstring args){
         testing=args.find(L"--loopback-test")!=wstring::npos;lan.loop=testing;
+        padMouse.motion.percent=clamp(prefs.read(L"MouseGain",60),5,300);
+        int ticks=prefs.read(L"GuideTicks");
+        arrows.fixedTicks=ticks==3 || ticks==6 || ticks==9?ticks:0;
         match.setReplay(prefs.read(L"GoalReplay",0)!=0);
         overview=prefs.read(L"Radar",1)!=0;preset=clamp(prefs.read(L"RadarPreset"),0,5);
         radar=preset<5?places[preset]:Point{clamp(float(prefs.read(L"RadarX",587)),0.f,1360-radarW),clamp(float(prefs.read(L"RadarY",5)),0.f,800-radarH)};
@@ -1742,6 +1847,7 @@ struct Rush final:Window{
         wchar_t n[17]{};GetPrivateProfileStringW(L"PuckRush",L"Nick",L"Player",n,17,prefs.path.c_str());nick=n;
         match.rng.seed(nonce());vsync=false;
         if(!open(L"PixelDeckPuckRush",L"Puck Rush",1330,831,910,585,mode))return 1;
+        rawReady=padMouse.setup(hwnd);
         audio.update();
         HANDLE timer=CreateWaitableTimerExW(nullptr,nullptr,2,TIMER_ALL_ACCESS);
         auto last=Clock::now(),sample=last,next=last;int frames=0;
@@ -1772,14 +1878,17 @@ struct Rush final:Window{
             int hz=page==Play && (!solo || !paused)?rates[rate]:IsIconic(hwnd)?15:60;
             next=std::max(Clock::now(),next+std::chrono::nanoseconds(1000000000/hz));
         }
+        padMouse.release(hwnd,true);
         if(timer)CloseHandle(timer);
         return 0;
     }
 };
 }
+#ifndef PUCK_RUSH_TRAILER
 int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR args,int mode){
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     if(FAILED(CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED)))return 1;
     int code=Rush().run(mode,args);
     CoUninitialize();return code;
 }
+#endif

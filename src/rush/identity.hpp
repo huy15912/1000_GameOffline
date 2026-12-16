@@ -6,7 +6,7 @@
 #include <vector>
 
 namespace rush {
-inline constexpr int gameVersion=20500;
+inline constexpr int gameVersion=20600;
 inline std::wstring versionText(unsigned version){
     using std::to_wstring;
     return to_wstring(version/10000)+L"."+to_wstring(version/100%100)+L"."+to_wstring(version%100);

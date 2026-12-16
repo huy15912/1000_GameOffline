@@ -154,7 +154,7 @@ class Window {
             break;
         case WM_SETCURSOR:
             if (LOWORD(lp)==HTCLIENT) {
-                SetCursor(LoadCursorW(nullptr, clickable() ? IDC_HAND : IDC_ARROW));
+                SetCursor(hidePointer() ? nullptr : LoadCursorW(nullptr, clickable() ? IDC_HAND : IDC_ARROW));
                 return TRUE;
             }
             break;
@@ -177,6 +177,14 @@ class Window {
         repaint();
     }
 protected:
+    // Dùng trên một đối tượng vẽ riêng khi kết xuất menu lên bề mặt DXGI của trailer.
+    bool attachOffscreen(ID2D1RenderTarget* canvas) {
+        if (hwnd || !canvas) return false;
+        target=canvas;
+        return SUCCEEDED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,__uuidof(IDWriteFactory),
+                       reinterpret_cast<IUnknown**>(textFactory.GetAddressOf()))) &&
+               SUCCEEDED(canvas->CreateSolidColorBrush(D2D1::ColorF(0u),&brush));
+    }
     IDWriteFactory* typeFactory() const { return textFactory.Get(); }
     ID2D1RenderTarget* target=nullptr;
     Point pointer{-1,-1};
@@ -187,6 +195,7 @@ protected:
     virtual void resized() {}
     virtual void discardImages() {}
     virtual bool clickable() const { return false; }
+    virtual bool hidePointer() const { return false; }
     virtual LRESULT handle(UINT msg, WPARAM wp, LPARAM lp) {
         return DefWindowProcW(hwnd,msg,wp,lp);
     }

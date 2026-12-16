@@ -29,6 +29,37 @@ static void changelogFlow(){
     assert(Rush{}.unread);
     std::cout<<"Changelog: first run, read, relaunch, upgrade and navigation PASS"<<std::endl;
 }
+static void controls(){
+    Rush r;
+    assert(r.hidden);
+    r.action(Opt);r.action(MouseMode);assert(!r.hidden && !Rush{}.hidden);
+    r.action(MouseMode);assert(r.hidden && Rush{}.hidden);
+    r.action(Back);r.kit.skill[0]=Flash;r.setup.mode=1;r.local();
+    for(int expected:{3,6,9,0}){r.key(VK_F7);assert(r.arrows.fixedTicks==expected);}
+    auto& m=r.match;m.solo=false;m.phase=Live;
+    m.f.puck[0]={{300,M},{-520,0}};auto& pad=m.f.side[0];
+    V origin=pad.p;
+    r.cast(0);
+    assert(pad.blink && pad.p.x>origin.x);
+    r.padMouse.motion.add(40,-20);
+    for(int i=blinkSteps;i>0;--i){
+        r.update(dt);
+        if(i>1)assert(pad.blink);
+    }
+    assert(!pad.blink && (pad.p-origin-V{24,-12}).len()<.001f && pad.v.len()==0);
+    assert(pad.hits==1);
+    r.padMouse.motion.add(-1000,0);r.update(4*dt);assert(pad.p.x==R);
+    r.padMouse.motion.add(5,0);r.update(dt);assert(pad.p.x==R+3);
+    r.key(VK_ESCAPE);assert(r.paused && !r.hidePointer());
+    r.key(VK_ESCAPE);r.hidden=false;r.moved=true;
+    r.pointerAim=r.a.proj({200,100});r.update(dt);
+    assert((pad.p-V{200,100}).len()<.001f);
+    r.solo=false;r.hidden=true;r.lan.mode=Lan::Guest;r.lan.snap.phase=Live;
+    r.lan.target={850,M};r.guestFrame.side[1].p={650,130};r.guestFrame.side[1].blink=10;
+    r.padMouse.motion.add(40,-20);r.steerGuest();
+    assert((r.lan.target-V{826,M-12}).len()<.001f);
+    std::cout<<"Mouse modes, Flash return, wall, F7 and mirrored guest PASS"<<std::endl;
+}
 static void matchHud(){
     Frame f;
     auto& d=f.puck[0];d.v={1200,0};
@@ -193,5 +224,5 @@ int main(){
     auto temp=std::filesystem::temp_directory_path()/(L"PuckRushFlow-"+std::to_wstring(GetCurrentProcessId()));
     std::filesystem::create_directories(temp);
     assert(SetEnvironmentVariableW(L"LOCALAPPDATA",temp.c_str()));
-    changelogFlow();matchHud();opponents();singleDraft();lobbyFlow(false);lobbyFlow(true);
+    changelogFlow();controls();matchHud();opponents();singleDraft();lobbyFlow(false);lobbyFlow(true);
 }

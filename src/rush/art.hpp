@@ -141,6 +141,7 @@ struct Art{
         for(int i:{0,1}){
             float x=i?W:0,s=i?-1.f:1.f;Color c=i?hot:cyan;
             glow(proj({x+s*120,M}),181,c,.16f*alpha,tilt);
+            if(gap<=0)continue;
             bar({x+s*156,0},{x+s*156,H},c,2,.4f*alpha);
             for(int j=0;j<40;++j){
                 float k=pi*j/40-pi/2,h=k+pi/40;

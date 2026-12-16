@@ -1,6 +1,6 @@
 param([switch]$Test,[switch]$Stage,[switch]$ArtOnly)
 $ErrorActionPreference='Stop'
-Push-Location $PSScriptRoot
+Push-Location (Join-Path $PSScriptRoot '..\..')
 try {
     $compiler=(Get-Command g++.exe).Source
     $windres=Join-Path (Split-Path $compiler) 'windres.exe'

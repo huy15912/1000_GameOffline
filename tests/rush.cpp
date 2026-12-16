@@ -316,13 +316,19 @@ int main(){
         for(int k=0;k<100;++k)m.step();
         assert(m.f.serial==1 && m.f.rally==1 && m.f.puck[0].v.x<0);
     }
-    // Nhả vợt rồi đuổi kịp vẫn đánh bồi được, không cần nảy tường.
+    // Nhả vợt rồi đuổi kịp sau i-frame vẫn đánh bồi được, không cần nảy tường.
     m.begin({1,0,0,1,0,1},{},{},false);m.phase=Live;
     m.f.puck[0]={{205,M},{150,0}};
     for(int hit=1;hit<=3;++hit){
         m.aim[0].x=430;m.step();
         assert(m.f.serial==hit && m.f.puck[0].v.x>0);
         m.aim[0].x=100;m.step();
+        if(hit==1){
+            m.aim[0].x=430;m.step();
+            assert(m.f.serial==1 && m.grace.active(0,0));
+            m.aim[0].x=100;m.step();
+        }
+        while(m.grace.left(0,0)>0)m.step();
     }
     assert(m.f.rally==1 && m.f.side[0].charge==63);
     // Đĩa gần phải chặn vợt trước đĩa nằm xa hơn bất kể thứ tự mảng.
@@ -385,10 +391,10 @@ int main(){
     assert(m.cast(0,0));
     auto aim=[&](V v){m.aim[0]=v;m.step();};
     aim({320,M});float force=frozen.stored.x;
-    aim({130,M});aim({130,100});aim({400,100});aim({400,M});aim({230,M});
+    aim({130,M});aim({130,100});aim({400,100});aim({400,M});m.step();aim({230,M});
     assert(force>0 && frozen.stored.len()<.01f);
-    aim({400,M});aim({400,100});aim({265,100});aim({265,330});
-    aim({265,100});aim({120,100});aim({120,M});aim({310,M});
+    aim({400,M});aim({400,100});aim({265,100});m.step();m.step();aim({265,330});
+    aim({265,100});aim({120,100});aim({120,M});m.step();m.step();aim({310,M});
     assert(frozen.stored.x>0 && frozen.stored.y>0);
     // Dash chỉ tác động vận tốc di chuyển trong 60 bước. Không tăng tốc vợt.
     m.begin({},iceKit,{},false);m.phase=Live;
@@ -729,12 +735,18 @@ int main(){
     for(int i=0;i<16;++i){
         int side=i%2;
         float dir=side?-1.f:1.f;
-        puck.p=m.f.side[side].p+V{dir*56,0};
+        // Mô phỏng vài tick bay tự do giữa các lần đặt đĩa trước vợt.
+        while(m.grace.left(0,side)>0)m.step();
+        puck.p=m.f.side[side].p+V{dir*(R+m.f.radius(puck)),0};
         puck.v={-dir*std::max(395.f,previous),0};
         m.step();
         float speed=puck.v.len();
         assert(speed>=std::min(maxSpeed,previous+110) && speed<=maxSpeed+.1f);
-        assert(m.f.puck[1].momentum==0);
+        assert(m.f.puck[1].momentum==0 && m.f.radius(m.f.puck[1])==19);
+        if(speed>=maxSpeed-1){
+            assert(std::abs(m.f.radius(puck)-20.9f)<.001f);
+            assert(std::abs(m.f.visualRadius(puck)-22.8f)<.001f);
+        }
         previous=speed;
     }
     assert(previous>=maxSpeed-1);

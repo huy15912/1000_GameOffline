@@ -32,7 +32,7 @@ void delayedFrames(){
     p.state.f.side[0].p={122,M};p.pointer=p.state.f.side[1].p={878,M};
     GuestMotion motion;
     float raw=0,predicted=0;
-    int n=0;
+    int n=0;float jitter=0,previous=0;
     // Mô phỏng 12 ms mỗi chiều, dao động 0–4 ms và mất mỗi gói thứ 7.
     for(unsigned t=16;t<=400;t+=4){
         if(t%8==0 && (t/8)%7!=0){
@@ -43,11 +43,14 @@ void delayedFrames(){
         }
         auto view=motion.draw(p.state,1000+t);
         float target=220.f+t+12;
+        if(n)jitter+=std::abs(view.puck[0].p.x-previous-4.f);
+        previous=view.puck[0].p.x;
         raw+=std::abs(target-p.state.f.puck[0].p.x);
         predicted+=std::abs(target-view.puck[0].p.x);++n;
     }
     std::cout<<"Synthetic mean error at server input time "<<raw/n<<" -> "<<predicted/n<<std::endl;
-    assert(predicted<raw*.25f);
+    std::cout<<"Mean displacement error per 4 ms: "<<jitter/(n-1)<<" px"<<std::endl;
+    assert(predicted<raw*.25f && jitter/(n-1)<.15f);
     motion={};p.stamp=1000;p.state.f.puck[0]={{765,M},{900,0}};
     motion.accept(p,1024);unsigned keys[3]{};
     motion.sent(1024,{650,M},keys);
@@ -169,7 +172,7 @@ int main(){
     invalid.f.side[1].pay=0;assert(!valid(invalid));
     invalid=b.snap;invalid.f.side[1].parry=72;assert(!valid(invalid));
     invalid.f.side[1].passive=Parry;assert(valid(invalid));
-    b.ready=true;run(170);assert(a.snap.ok[1]);
+    b.relativeMouse=true;b.ready=true;run(170);assert(a.snap.ok[1]);
     assert(a.snap.gear[1].skill[1]==IceLock && b.snap.gear[1].skill[1]==IceLock && c.snap.gear[1].skill[1]!=IceLock);
     a.snap.stage=1;h.begin(a.snap.cfg,{{Dash,1}},a.snap.gear[1],false);h.phase=Live;
     // Cùng rê bên trái, vợt của khách trong tọa độ chủ phòng phải ở bên phải.
@@ -177,6 +180,10 @@ int main(){
     host.camera(680,384,1.06f,.92f,0,.000185f);
     guest.camera(680,384,1.06f,.92f,0,.000185f,{true});
     b.target=guest.unproj(host.proj({346,213}));++b.key[0];run(210);
+    assert((h.relativePad&2) && (b.motion.relative&2));
+    h.grace.arm(0,1,800);run(70);
+    assert((b.motion.lockTicks[0]>>4)==4);
+    h.grace={};
     assert((h.aim[1]-V{654,213}).len()<.001f && h.f.side[1].used==1 && c.snap.f.side[1].used==1);
     // Vợt khách quét qua đĩa đang đi về trái. Dự đoán hiển thị lẫn máy chủ đều phải dừng ở mặt phải.
     h.f.puck[0]={{749,225},{-155,0}};

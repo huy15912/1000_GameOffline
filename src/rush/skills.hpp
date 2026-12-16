@@ -120,7 +120,7 @@ constexpr SkillCard skills[skillCount]={
     {iceBlue,L"Khống chế",L"Đóng băng đĩa gần nhất 3 giây. Đánh để tích lực.",
         {L"Đĩa giữ lực cũ. Nhả vợt rồi đánh bồi để cộng thêm lực.",L"Bật Curve Shot và đánh đĩa khi còn băng.",L"Nếu tổng lực hướng sang sân địch, đĩa xoáy khi tan."}},
     {bolt,L"Công / thủ",L"Chặn hoặc đánh bồi khi đĩa còn ở nửa sân nhà.",
-        {L"Đánh bồi tăng tốc 20%. Rê lên xuống để ngắm gôn.",L"Tâm đĩa qua vạch giữa là hết tầm Flash.",L"Ưu tiên cứu gôn. Vợt tự về chuột sau 0,1 giây."}}
+        {L"Đánh bồi tăng tốc 20%. Rê lên xuống để ngắm gôn.",L"Tâm đĩa qua vạch giữa là hết tầm Flash.",L"Sau 0,1 giây, vợt về theo hướng bạn đã rê."}}
 };
 
 inline void skillArrow(Art& a,Point p,Point q,Color c,float w=3){
