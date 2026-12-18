@@ -9,7 +9,7 @@ try {
     New-Item -ItemType Directory -Path 'build' -Force | Out-Null
     if($Test){
         foreach($name in @('rush','rush_lan','rush_flow')){
-            & $compiler @flags "tests/$name.cpp" @libs -o "build/$name-test.exe"
+            & $compiler @flags -DPUCK_RUSH_TEST_PORT=39441 "tests/$name.cpp" @libs -o "build/$name-test.exe"
             if($LASTEXITCODE){throw "Build $name test"}
             & ".\build\$name-test.exe"
             if($LASTEXITCODE){throw "Test $name"}

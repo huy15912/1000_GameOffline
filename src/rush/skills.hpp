@@ -120,7 +120,23 @@ constexpr SkillCard skills[skillCount]={
     {iceBlue,L"Khống chế",L"Đóng băng đĩa gần nhất 3 giây. Đánh để tích lực.",
         {L"Đĩa giữ lực cũ. Nhả vợt rồi đánh bồi để cộng thêm lực.",L"Bật Curve Shot và đánh đĩa khi còn băng.",L"Nếu tổng lực hướng sang sân địch, đĩa xoáy khi tan."}},
     {bolt,L"Công / thủ",L"Chặn hoặc đánh bồi khi đĩa còn ở nửa sân nhà.",
-        {L"Đánh bồi tăng tốc 20%. Rê lên xuống để ngắm gôn.",L"Tâm đĩa qua vạch giữa là hết tầm Flash.",L"Sau 0,1 giây, vợt về theo hướng bạn đã rê."}}
+        {L"Đánh bồi tăng tốc 20%. Rê lên xuống để ngắm gôn.",L"Tâm đĩa qua vạch giữa là hết tầm Flash.",L"Sau 0,1 giây, vợt về theo hướng bạn đã rê."}},
+    {0x69e6ff,L"Kiểm soát",L"Đưa đĩa gần nhất về tốc giao bóng.",
+        {L"Giữ hướng, xóa động năng, Dash và lực vượt trần.",L"Chọn đĩa thật đang bay gần vợt nhất.",L"Hồi 3 giây. Không tác động đĩa bị giữ hoặc đóng băng."}},
+    {0xffa6d6,L"Tài nguyên",L"Lấy 20% nộ hiện tại và 10% trần nộ của đối thủ.",
+        {L"Nộ lấy được có màu hồng, trần nộ chuyển trong 2 ván.",L"Tối đa 2 lần mỗi trận. Hết hiệu lực mới dùng lại.",L"Phí 30 nộ được trừ trước khi chuyển nộ."}},
+    {0xc7a0ff,L"Khống chế",L"Khóa hai kỹ năng đối thủ trong 1,5 giây.",
+        {L"Không hủy hiệu ứng đã bật hoặc kỹ năng bị động.",L"Đối thủ vẫn di chuyển và đánh đĩa bình thường.",L"Hồi 3 giây tính từ lúc kích hoạt."}},
+    {0x9985ff,L"Điều hướng",L"Đặt vùng hút cố định tại vợt trong 3 giây.",
+        {L"Bán kính 160 px. Càng gần tâm, lực hút càng mạnh.",L"Đĩa đổi hướng liên tục, không bị giữ lại.",L"Vùng hút tác động cả đĩa của bạn."}},
+    {0xffcd61,L"Tài nguyên",L"Cược 25 nộ. Xác suất thắng 50%.",
+        {L"Thắng nhận 60 nộ, thua mất thêm 15 nộ.",L"Nộ nhận được vẫn chịu giới hạn của thanh nộ.",L"Chủ phòng quyết định kết quả cho cả hai máy."}},
+    {0xff825e,L"Bẫy",L"Đặt mìn tại vợt, đẩy đĩa ra xa khi chạm.",
+        {L"Mỗi quả tồn tại 5 giây, sẵn sàng sau 0,25 giây.",L"Mỗi bên đặt tối đa 3 quả cùng lúc.",L"Trần tốc ×2 đến khi chạm thành hoặc bị đánh lại."}},
+    {0xff6396,L"Tấn công",L"Đốt toàn bộ nộ để tăng lực cú đánh kế tiếp.",
+        {L"Cần 20 nộ cho lực 200%, đạt 300% từ 100 nộ.",L"Vẫn mất toàn bộ nếu thanh nộ vượt 100.",L"Bỏ trần tốc đến khi nảy tường hoặc bị đánh lại."}},
+    {0x76efae,L"Địa hình",L"Mở rộng chiều ngang sân thêm 50% trong 5 ván.",
+        {L"Tính cả ván bật. Mỗi ván sau trừ 10 nộ khi giao.",L"Nhấn lại để hủy. Thiếu nộ sẽ tự hủy.",L"Hai bên cùng bật thì sân rộng gấp đôi."}}
 };
 
 inline void skillArrow(Art& a,Point p,Point q,Color c,float w=3){
@@ -181,6 +197,34 @@ inline void skillIcon(Art& a,int id,Point p,float t){
     float wave=std::sin(t*4);
     a.glow(p,62,c,.28f);
     switch(id){
+    case ResetSpeed:
+        a.ring(p,23,c,4);line(-26,-12,-28,3);line(-28,3,-13,-1);puck(0,0,10);break;
+    case Donate:
+        for(int i:{-1,1}){line(-21,10*i,21,10*i,4);line(21*i,10*i,10*i,0,4);}
+        puck(12*wave,0,11);break;
+    case Silence:
+        a.ring(p,25,c,4);for(int j=-2;j<=2;++j)line(j*6,-13+4*std::abs(j),j*6,13-4*std::abs(j),3);
+        a.stroke(at(-21,21),at(21,-21),base,9);line(-21,21,21,-21);break;
+    case Gravity:
+        for(int k=0;k<45;++k){
+            float u=.23f*k+t*3,r=31-.58f*k;
+            a.dot(at(r*std::cos(u),r*std::sin(u)),2,c);
+        }
+        puck(0,0,9);break;
+    case Gamble:
+        for(int j:{-1,1}){line(-21,j*21,21,j*21,4);line(j*21,-21,j*21,21,4);
+            for(int k:{-1,1})a.dot(at(j*11,k*11),4,c);}
+        a.dot(p,4,white);break;
+    case Mine:
+        for(int j=0;j<8;++j){float u=j*pi/4;line(0,0,29*std::cos(u),29*std::sin(u),5);}
+        a.dot(p,18,base);a.ring(p,18,c,4);a.dot(p,7+wave*2,c);break;
+    case AllIn:
+        for(int j:{-1,1}){line(-30,j*19,5,j*7,4);line(3,j*23,28,0,6);}
+        puck(-3,0,13);break;
+    case Expansion:
+        for(int i:{-1,1}){line(i*29,-21,i*29,21,3);line(0,0,i*20,0,4);
+            for(int j:{-1,1})line(i*20,0,i*10,j*10,4);}
+        break;
     case 0:
         for(int i:{-1,0,1})line(-35+std::abs(i)*9,12*i+8,-11,12*i+3,3);
         puck(12,0,18);
@@ -310,11 +354,25 @@ inline float demo(Art& a,int id,Point center,float time,bool still){
             }
             x=f<.46f?224-324*f/.46f:-100+345*(f-.46f)/.54f;
             y=-28;break;
+        case Gravity:x=-175+365*f;y=60*std::sin(2*pi*f);break;
+        case Mine:x=f<.5f?190-380*f:480*(f-.5f);y=f<.5f?0:-140*(f-.5f);break;
+        case ResetSpeed:x=f<.3f?-170+820*f:76+98*(f-.3f);break;
+        case AllIn:x=-115+345*clamp((f-.48f)*4,0.f,1.f);break;
+        case Donate:x=190-350*f;break;
         case IceLock:x=f*duration<.5f?103-230*f*duration:-12+256*clamp((f*duration-3.5f)/.38f,0.f,1.f);break;
         }
         return at(x,y);
     };
     V v=path(u);
+    if(id==Gravity){a.loop(at(0,0),82,c,3,.65f);skillIcon(a,id,center,t);}
+    if(id==Mine && u<.5f)skillIcon(a,id,center,t);
+    if(id==Mine && u>=.5f)a.loop(at(0,0),170*(u-.5f),c,5,2-2*u);
+    if(id==AllIn && u<.5f)a.loop(v,23+u*70,c,5);
+    if(id==Donate || id==Silence || id==Gamble || id==ResetSpeed)
+        skillIcon(a,id,a.proj(at(id==Silence?180:0,-48)),t);
+    if(id==Expansion)for(int j:{-1,1}){
+        float x=j*(136+134*clamp(u*2,0.f,1.f));a.bar(at(x,-95),at(x,95),c,5);
+    }
     if(id==Frost)frostField(a,226,500,M-98,M+98,life[Frost]-t,t,still);
     for(int k=1;k<=12;++k){
         float q=std::max(0.f,u-k*.012f);

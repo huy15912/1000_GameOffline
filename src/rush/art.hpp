@@ -28,7 +28,7 @@ struct Art{
     int savedMap=-1,savedEvent=-2;
     CourtView view;
     bool savedMirror=false;
-    float savedScale=0;
+    float savedScale=0,savedMargin=-1,extraWidth=0;
     float cx=672,cy=399,zoom=1.1f,pers=.00023f,tilt=.93f,yaw=0;
     void set(ID2D1RenderTarget* t){
         if(t==rt)return;
@@ -76,7 +76,7 @@ struct Art{
     void disc(V v,float r,Color c,float a=1,float h=0){dot(proj(v,h),depth(v.y)*r,c,a,tilt);}
     void loop(V v,float r,Color c,float w,float a=1,float h=0){ring(proj(v,h),depth(v.y)*r,c,w*zoom,a,tilt);}
     void slab(float margin,float z,Color c,float a=1){
-        float l=-margin,t=l,r=W+margin,d=H+margin,h=22+margin*.26f;
+        float l=-margin-extraWidth,t=-margin,r=W+extraWidth+margin,d=H+margin,h=22+margin*.26f;
         shape({proj({l+h,t},z),proj({r-h,t},z),proj({r,t+h},z),proj({r,d-h},z),
             proj({r-h,d},z),proj({l+h,d},z),proj({l,d-h},z),proj({l,t+h},z)},c,a);
     }
@@ -110,7 +110,7 @@ struct Art{
     // Phần kính và khung bàn được dựng một lần ở độ phân giải cửa sổ.
     void board(int map,const Frame& f,float t,float cacheScale=0){
         if(cacheScale>0 && f.event!=6){
-            if(!rink || savedMap!=map || savedEvent!=f.event || cacheScale!=savedScale || savedMirror!=view.mirrored){
+            if(!rink || savedMargin!=f.margin() || savedMap!=map || savedEvent!=f.event || cacheScale!=savedScale || savedMirror!=view.mirrored){
                 rink.Reset();
                 ComPtr<ID2D1BitmapRenderTarget> layer;
                 auto dim=D2D1::SizeF(1360,800);
@@ -120,7 +120,7 @@ struct Art{
                     layer->BeginDraw();layer->Clear(D2D1::ColorF(0u,0.f));
                     still.glass(map,f,0);
                     if(SUCCEEDED(layer->EndDraw()))layer->GetBitmap(&rink);
-                    savedMap=map;savedScale=cacheScale;savedEvent=f.event;savedMirror=view.mirrored;
+                    savedMargin=f.margin();savedMap=map;savedScale=cacheScale;savedEvent=f.event;savedMirror=view.mirrored;
                 }
             }
             if(rink)rt->DrawBitmap(rink.Get(),box(cx-680,0,1360,800));
@@ -129,6 +129,7 @@ struct Art{
         moving(map,f,t);
     }
     void glass(int map,const Frame& f,float t){
+        extraWidth=f.margin();
         Color color=accent[map],marks=tone(color,0x89a9db,.5f);
         float goal=f.gate(),gap=f.gap();
         bool blackout=f.event==3;
@@ -139,7 +140,7 @@ struct Art{
         float alpha=blackout?.085f:1.f;
         glow(proj({500,M}),235,color,.085f*alpha,tilt);
         for(int i:{0,1}){
-            float x=i?W:0,s=i?-1.f:1.f;Color c=i?hot:cyan;
+            float x=i?f.rightX():f.leftX(),s=i?-1.f:1.f;Color c=i?hot:cyan;
             glow(proj({x+s*120,M}),181,c,.16f*alpha,tilt);
             if(gap<=0)continue;
             bar({x+s*156,0},{x+s*156,H},c,2,.4f*alpha);
@@ -153,7 +154,7 @@ struct Art{
                 float y=goal+j*gap;disc({x,y},9,c);disc({x,y},4,white);
             }
         }
-        for(int i=0;i<28;++i)for(int j=0;j<14;++j)disc({27.f+i*35,27.f+j*35},1.13f,marks,.24f*alpha);
+        for(int i=0;i<int(f.width()/35);++i)for(int j=0;j<14;++j)disc({f.leftX()+27.f+i*35,27.f+j*35},1.13f,marks,.24f*alpha);
         for(int j=0;j<24;++j)bar({500.f,5+j*21.f},{500.f,17+j*21.f},marks,2,.6f*alpha);
         loop({500,M},centerRadius,marks,2.5f,.55f*alpha);loop({500,M},80,marks,1,.3f*alpha);
         loop({500,M},24,marks,2,.45f*alpha);
@@ -161,7 +162,7 @@ struct Art{
         for(int i:{0,1}){
             float y=i?H:0,s=i?1.f:-1.f;
             for(int k=0;k<26;++k){
-                float x=34+k*36.f;
+                float x=f.leftX()+34+k*(f.width()-100)/25;
                 Color c=k<13?cyan:hot;
                 bar({x,y+s*20},{x+28,y+s*20},c,5,.57f+.34f*std::sin(k*.7f+t*4));
                 bar({x,y+s*20},{x+28,y+s*20},white,1,.7f);
@@ -177,18 +178,18 @@ struct Art{
     void moving(int map,const Frame& f,float t){
         Color color=accent[map];float goal=f.gate(),gap=f.gap();
         for(int i:{0,1}){
-            float x=i?W:0,y=i?H:0,s=i?-1.f:1.f;
+            float x=i?f.rightX():f.leftX(),y=i?H:0,s=i?-1.f:1.f;
             if(f.side[i].fx[1]>0){
                 bar({x+s*12,goal-gap},{x+s*12,goal+gap},lime,22,.38f);
                 bar({x+s*12,goal-gap},{x+s*12,goal+gap},lime,6);
             }
             if(map==9){
                 float d=f.edge(map);
-                for(int j=0;j<10;++j)bar({10,y+s*d*j/10},{990,y+s*d*j/10},color,d*.1f,.22f);
-                bar({10,y+s*d},{990,y+s*d},color,5);
+                for(int j=0;j<10;++j)bar({f.leftX()+10,y+s*d*j/10},{f.rightX()-10,y+s*d*j/10},color,d*.1f,.22f);
+                bar({f.leftX()+10,y+s*d},{f.rightX()-10,y+s*d},color,5);
             }
-            float u=std::fmod(t*285+i*500,1000.f);
-            if(u>39 && u<961)glow(proj({u,y-s*20}),31,u<500?cyan:hot,.45f,tilt);
+            float u=f.leftX()+std::fmod(t*285+i*f.width()/2,f.width());
+            if(u>f.leftX()+39 && u<f.rightX()-39)glow(proj({u,y-s*20}),31,u<500?cyan:hot,.45f,tilt);
         }
         if(map==3 || map==4)for(int i=0;i<(map==3?1:2);++i){
             V v=map==3?V{500,M}:f.point(map,i);

@@ -9,7 +9,7 @@ struct PassiveInfo{
 };
 inline constexpr PassiveInfo passives[]={
     {L"Spammer",L"Tích nộ",L"Tăng giới hạn nộ từ 100 lên 150.",L"Bạn vẫn bắt đầu trận với 50 nộ.",0x70e2fe,0xe945},
-    {L"Parry",L"Phản đòn",L"Nhấn Space hoặc chuột trái. Đỡ trong 0,3 giây nhận thêm 15 nộ và 1% tốc đĩa.",L"Đỡ trúng nghỉ 0,1 giây, hụt nghỉ 0,7 giây. Mỗi lần chỉ thưởng một đĩa.",0x69e6c9,0xea18},
+    {L"Parry",L"Phản đòn",L"Nhấn phím Parry hoặc chuột trái. Đỡ trong 0,3 giây nhận thêm 15 nộ và 1% tốc đĩa.",L"Đỡ trúng nghỉ 0,1 giây, hụt nghỉ 0,7 giây. Mỗi lần chỉ thưởng một đĩa.",0x69e6c9,0xea18},
     {L"Gambler",L"Con bạc",L"Mỗi lần bật kỹ năng có 25% cơ hội nhận lại nửa phí kích hoạt.",L"Không tính phí duy trì Frost hoặc thao tác nhả Magnet.",0xffcc68,0xe8ab},
     {L"Momentum",L"Quán tính",L"Mỗi cú trả đĩa tăng 3% lực đánh, tối đa 5 tầng.",L"Dùng kỹ năng chủ động hoặc kết thúc ván sẽ mất toàn bộ tầng.",0xff997a,0xe945},
     {L"Last Stand",L"Đường cùng",L"Khi đối thủ còn cách chiến thắng 1 bàn, nhận thêm 50% nộ từ cú trả và cứu thua.",L"Tắt khi cả hai cùng ở điểm quyết định.",0xfb89a4,0xeb51},

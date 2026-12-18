@@ -147,7 +147,7 @@ class Window {
             repaint();
             break;
         case WM_KEYDOWN:
-            if (wp == VK_F11) {
+            if (wp == VK_F11 && !customF11()) {
                 if (!(lp & (1LL<<30))) toggleFullscreen();
                 return 0;
             }
@@ -195,6 +195,7 @@ protected:
     virtual void resized() {}
     virtual void discardImages() {}
     virtual bool clickable() const { return false; }
+    virtual bool customF11() const { return false; }
     virtual bool hidePointer() const { return false; }
     virtual LRESULT handle(UINT msg, WPARAM wp, LPARAM lp) {
         return DefWindowProcW(hwnd,msg,wp,lp);

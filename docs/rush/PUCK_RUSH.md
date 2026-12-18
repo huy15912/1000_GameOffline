@@ -6,6 +6,29 @@ Air hockey cho Windows 10/11 x64. Mở `Puck Rush.exe` hoặc chọn Puck Rush t
 
 Ở sảnh chính, chọn **Changelog** hoặc nhấn **F3**. Chọn mục bên trái, cuộn chuột hoặc dùng phím mũi tên để đổi trang. Nhấn **Esc** hoặc **F3** để quay lại. Biểu tượng sáng kèm nhãn **Mới** đến khi bạn mở nhật ký. Game lưu phiên bản đã xem trong `ChangelogSeen` và báo lại khi có phiên bản mới hơn.
 
+**Puck Rush 2.7.0** có 18 kỹ năng chủ động. Cuộn con lăn hoặc kéo dọc danh sách để xem thêm. Phòng cấm/chọn có 6 ô mỗi hàng, bảng trang bị có 4 ô mỗi hàng. Trong Duel, chủ phòng, khách và người xem cần dùng cùng phiên bản. Mỗi bên cấm 2 và chọn 2 kỹ năng. Khi đã xác nhận, hãy đợi chủ phòng chuyển lượt.
+
+| Kỹ năng | Nộ | Cách dùng |
+| --- | ---: | --- |
+| Reset | 20 | Đưa đĩa đang bay gần nhất về tốc giao bóng, giữ hướng. Hồi 3 giây. |
+| Donate | 30 | Lấy 20% nộ hiện tại và 10% trần nộ đối thủ. Phần nộ nhận thêm có màu hồng. Hiệu lực 2 ván, tối đa 2 lần mỗi trận. |
+| Silence | 50 | Khóa kỹ năng chủ động đối thủ 1,5 giây. Hồi 3 giây. |
+| Gravity | 40 | Đặt vùng hút cố định tại vị trí vợt trong 3 giây. Đĩa càng gần tâm càng bị hút mạnh. |
+| Gamble | 25 | Sau khi trả phí, cơ hội nhận 60 nộ hoặc mất thêm 15 nộ đều là 50%. |
+| Mine | 35 | Đặt mìn tại vợt, kích hoạt sau 0,25 giây và hết hạn sau 5 giây. Mỗi bên giữ tối đa 3 quả. Trần tốc cú nổ bằng 200% mức thường. |
+| All In | ≥20 | Đốt hết nộ cho cú đánh kế. 20, 60 và 100 nộ tương ứng lực ×2, ×2,5 và ×3. Trên 100 vẫn là ×3. HUD báo trước phần tăng. Đĩa vượt trần đến khi nảy tường hoặc bị đánh trả. |
+| Expansion | 100 | Tăng chiều ngang sân thêm 50% trong tối đa 5 ván tính cả ván kích hoạt. Hai bên cùng bật sẽ gấp đôi chiều ngang. Mỗi ván tiếp theo tốn 10 nộ, thiếu thì tự hủy. Nhấn lại để hủy sớm. |
+
+**Puck Rush 2.6.2** giữ vật lý 240 TPS. Khi mạng chập chờn, máy khách đệm hình đĩa tối đa 26 ms và dự đoán tối đa 200 ms. Độ trễ hiển thị giảm khi đĩa đến gần vợt. Máy khách gửi thao tác thường mỗi 8 ms, ưu tiên gửi sớm cú đánh gần đĩa và lệnh kỹ năng. Bảng mạng mặc định ẩn khi vào phòng và khi bắt đầu trận. Nhấn F8 để bật hoặc tắt. Tính năng ghi CSV vẫn nằm ở LAN Lab.
+
+Vào **Cài đặt → Hình ảnh & âm thanh → Giới hạn FPS** hoặc nhấn **F6** trong trận. Sau 240 FPS là **Không giới hạn**. Menu vẫn giới hạn ở 60 FPS.
+
+**Puck Rush 2.6.1** tìm phòng trên từng mạng IPv4 nội bộ và thử lại khi nhập IP. Nếu không thấy phòng, nhập địa chỉ Wi-Fi của chủ phòng. Khi chơi cùng Wi-Fi, chọn địa chỉ của card Wi-Fi thay vì IP VPN hay WSL. Không cần tắt VPN nếu hai máy liên lạc được qua LAN.
+
+- Trong Duel, nhấn **F8** ở phòng chờ hoặc trong trận để xem ping khứ hồi, jitter (độ dao động của ping), tỉ lệ hụt gói ước tính theo số thứ tự, số gói nhận mỗi giây và số bước vật lý mỗi giây (TPS). Gói đến muộn cũng có thể bị tính là hụt. TPS đo khi đĩa đang chơi.
+- **Chờ** là thời gian kể từ khi có dữ liệu và xác nhận hai chiều gần nhất. **Loại** đếm gói trạng thái sai dữ liệu mà khách bỏ qua. Khi gián đoạn hơn 0,8 giây trong trận, game tạm dừng và giữ chỗ tối đa 15 giây từ lần liên lạc gần nhất. Chủ động rời phòng sẽ kết thúc kết nối ngay.
+- Vào **Cài đặt → Gán phím tắt**, chọn thao tác rồi nhấn phím mới. Nếu trùng, hai thao tác tự đổi phím. Esc hủy gán. Các phím được ghi trong hướng dẫn là phím mặc định.
+
 **Puck Rush 2.6.0** đưa điều khiển chuột ẩn, chống đánh dồn và chỉ hướng đĩa từ Lab vào Single và Duel. Khách LAN nhận thời gian khóa cú đánh từ chủ phòng và nội suy vị trí đĩa giữa các bước vật lý. Khi đấu Fair Play, cả hai nên dùng cùng tệp EXE trong bản phát hành này.
 
 Trong Puck Rush 2.5.0, Reaper canh góc đánh bồi bằng Flash. Các bot xử lý tốt hơn khi đĩa lọt ra sau vợt. Để thử mức khó nhất, chọn Reaper, kéo lên **5 · Inferno** và tắt **Thích nghi**.
@@ -82,7 +105,7 @@ Trong lúc đếm ngược, mép vợt phải nằm ngoài vòng giữa và vùn
 
 ## Chọn kỹ năng
 
-Nhấp ô **Q** hoặc **E** trước trận hoặc trong **Vợt & kỹ năng** để xem bảng 10 kỹ năng. Rê chuột lên từng ô hoặc dùng phím mũi tên để xem thử. Giữ **Shift** để đọc chi tiết. Bấm Q hoặc E để chuyển ô trang bị. Nhấp ô hoặc nhấn **Enter** để gán. Nếu kỹ năng đã nằm ở phím kia, Q và E sẽ đổi chỗ. **Esc** quay lại mà không đổi lựa chọn.
+Nhấp ô **Q** hoặc **E** trước trận hoặc trong **Vợt & kỹ năng** để xem bảng 18 kỹ năng. Rê chuột lên từng ô hoặc dùng phím mũi tên để xem thử. Giữ **Shift** để đọc chi tiết. Bấm Q hoặc E để chuyển ô trang bị. Nhấp ô hoặc nhấn **Enter** để gán. Nếu kỹ năng đã nằm ở phím kia, Q và E sẽ đổi chỗ. **Esc** quay lại mà không đổi lựa chọn.
 
 - **Ice Lock** tốn 50 năng lượng. Đĩa gần vợt nhất đứng yên trong 3 giây. Mũi tên chỉ tổng lực hiện tại, vòng băng và đồng hồ báo thời gian còn lại. Vận tốc trước khi đóng băng được giữ lại. Mỗi lần vợt chạm vào đĩa sẽ cộng lực theo hướng đánh. Cả hai bên đều có thể đánh nếu với tới. Nhả vợt rồi đánh bồi để tích lực, đánh ngược chiều để hãm hoặc đảo hướng.
 - **Dash** tốn 30 năng lượng. Đĩa gần nhất tăng tốc 75% trong 0,25 giây theo hướng đang bay. Hãy canh lúc đĩa hướng về phía đối thủ. Khi dùng trên đĩa bị đóng băng, Dash kích hoạt ngay khi băng tan.

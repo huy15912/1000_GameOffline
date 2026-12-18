@@ -124,17 +124,25 @@ static void fairDraftLan(){
     auto& s=host.snap;
     s.startDraft(0);run(140);
     for(int j=0;j<8;++j){
-        int side=s.draft.actor(j);
-        if(side)guest.choice=j;
-        else assert(s.select(0,j,j));
+        int side=s.draft.actor(j),id=ResetSpeed+j;
+        if(side){
+            guest.submitChoice(id);guest.submitChoice(0);assert(guest.choice==id);
+            // Giả lập gói đầu tới sai lượt. Khách phải tự gửi lại mà không cần bấm lần hai.
+            auto turn=guest.snap.draft.turn;
+            guest.snap.draft.turn=turn-1;
+            guest.transmit(g);
+            guest.snap.draft.turn=turn;
+            Sleep(5);host.poll(h);assert(s.draft.turn==j);
+        }
+        else assert(s.select(0,j,id));
         viewer.choice=9;
-        run(155);
+        run(225);
         assert(s.draft.turn==j+1 && guest.snap.draft.turn==j+1 && viewer.snap.draft.turn==j+1);
-        assert(s.draft.log[j]==j && guest.choice==-1);
+        assert(s.draft.log[j]==id && guest.snap.draft.log[j]==id && viewer.snap.draft.log[j]==id && guest.choice==-1);
     }
     guest.swap=true;guest.ready=true;guest.kit={{Flash,IceLock}};run(170);
-    assert(s.gear[1].skill[0]==5 && s.gear[1].skill[1]==1 && s.ok[1]);
-    assert(viewer.snap.gear[1].skill[0]==5 && guest.snap.gear[0].skill[1]==7);
+    assert(s.gear[1].skill[0]==Mine && s.gear[1].skill[1]==Donate && s.ok[1]);
+    assert(viewer.snap.gear[1].skill[0]==Mine && guest.snap.gear[0].skill[1]==Expansion);
     guest.close();run(140);assert(!s.occupied && !s.stage && !s.draft.turn && s.gear[0].skill[0]==Flash);
     host.close();viewer.close();differentVersion.close();
     assert(host.host({},{{Flash,Dash}},L"A",L"Room",L"",false,false) && viewer.browse());run(250);
@@ -146,6 +154,53 @@ static void fairDraftLan(){
     std::cout<<"Fair Play: full hash, version, observer, warning, lobby, 8 LAN turns and swap PASS"<<std::endl;
 }
 int main(){
+    assert(ntohl(subnetBroadcast(htonl(0xc0a801a8),htonl(0xffffff00)))==0xc0a801ff);
+    assert(!subnetBroadcast(1,0) && !subnetBroadcast(1,0xffffffff));
+    NetStats stats;
+    stats.receive(15,1000,990);stats.receive(17,2000,1990);
+    assert(stats.loss>33 && stats.loss<34 && stats.age(2800)>stallMs);
+    GuestMotion motion; Frame f;
+    f.puck[0]={{700,M},{-1000,0}};f.puck[0].owner=1;
+    motion.smooth(f,100);motion.smooth(f,110);
+    f.puck[0].p.x=682;motion.smooth(f,120);
+    assert(f.puck[0].p.x>682 && f.puck[0].p.x<690);
+    f.puck[0].p.x=678;f.puck[0].v.x=1000;motion.smooth(f,130);
+    assert(f.puck[0].p.x==678);
+    stats.latePacket(16);stats.latePacket(16);
+    assert(stats.skipped==1 && stats.recovered==1 && stats.old==2);
+    // Mô phỏng gián đoạn 214 ms rồi nhận dồn 25 trạng thái.
+    Packet state{};state.state.stage=1;state.state.phase=Live;
+    state.state.f.side[0].p={100,100};state.state.f.side[1].p={880,100};
+    state.state.f.puck[0]={{300,M},{1000,0}};state.stamp=984;
+    GuestMotion stream;stream.accept(state,1000);
+    Frame prev=stream.draw(state.state,1000);
+    float peak=0;
+    for(unsigned t=1004;t<1214;t+=4){
+        auto view=stream.draw(state.state,t);
+        stream.smooth(view,t);
+        peak=std::max(peak,(view.puck[0].p-prev.puck[0].p).len());
+        prev=view;
+    }
+    assert(prev.puck[0].p.x>455 && stream.buffer>20 && stream.aheadMs<=201);
+    for(int j=0;j<25;++j){
+        state.stamp=1000+8*j;state.state.f.time=.008f*(j+1);
+        state.state.f.puck[0].p.x=300+8*(j+1);
+        stream.accept(state,1214);
+    }
+    auto view=stream.draw(state.state,1214);stream.smooth(view,1214);
+    peak=std::max(peak,(view.puck[0].p-prev.puck[0].p).len());
+    std::cout<<"214 ms gap, burst of 25: max jump "<<peak<<" px"<<std::endl;
+    assert(peak<35 && view.puck[0].p.x>460);
+    // Sửa một cú trả thiếu trong lúc mất tín hiệu, không chạy ngược qua cả sân trong một hình.
+    auto returned=view;
+    returned.puck[0].p.x=115;returned.puck[0].v.x=-1600;
+    stream.smooth(returned,1219);
+    assert((view.puck[0].p-returned.puck[0].p).len()<30);
+    for(unsigned t=1224;t<=1419;t+=5){
+        returned.puck[0].p.x=115;stream.smooth(returned,t);
+    }
+    assert(std::abs(returned.puck[0].p.x-115)<40);
+    state.state.phase=Goal;stream.accept(state,1220);assert(!stream.live && !stream.buffer);
     draftRules();
     fairDraftLan();
     localCourt();
@@ -347,6 +402,24 @@ int main(){
     ++b.key[1];run(110);
     for(auto scene:{&h.f,&b.snap.f,&c.snap.f})assert(scene->side[1].charge==50 && scene->side[1].fx[Frost]==10);
     std::cout<<"LAN: 3 pucks, Frost + Magnet host/guest/viewer PASS"<<std::endl;
+    h.begin({},{{Expansion,Donate}},{{Expansion,Mine}},false);h.phase=Live;
+    a.snap.cfg=h.cfg;a.snap.gear[0]=h.gear[0];a.snap.gear[1]=h.gear[1];
+    h.f.side[0].charge=h.f.side[1].charge=100;
+    assert(h.cast(0,0));run(120);++b.key[0];run(120);
+    assert(h.f.width()==2000 && b.snap.f.width()==2000 && c.snap.f.width()==2000);
+    b.target={1400,M};run(120);assert(h.aim[1].x==1400);
+    h.f.side[1].charge=90;h.f.side[0].charge=50;
+    ++b.key[1];run(120);assert(b.snap.f.side[1].mineCount()==1);
+    assert(h.cast(0,1));run(120);assert(b.snap.f.side[0].capacity()==110);
+    ++b.key[0];run(120);assert(h.f.width()==1500 && b.snap.f.width()==1500);
+    a.poll(h);b.poll(p);c.poll(q);
+    assert(a.stats.measured && b.stats.measured && b.stats.loss==0);
+    Sleep(5500);
+    a.poll(h);b.poll(p);c.poll(q);
+    assert(a.stalled() && b.stalled() && a.snap.occupied);
+    run(250);
+    assert(!a.stalled() && !b.stalled() && a.snap.occupied && b.mode==Lan::Guest);
+    std::cout<<"5.5s interruption and recovery PASS"<<std::endl;
     c.close();b.close();run(210);
     assert(!a.snap.occupied && !a.snap.watch);
     std::cout<<"PASS room discovery, password, ready, input, spectator, rotation, leave; "<<sizeof(Packet)<<" bytes\n";

@@ -224,5 +224,39 @@ int main(){
     auto temp=std::filesystem::temp_directory_path()/(L"PuckRushFlow-"+std::to_wstring(GetCurrentProcessId()));
     std::filesystem::create_directories(temp);
     assert(SetEnvironmentVariableW(L"LOCALAPPDATA",temp.c_str()));
-    changelogFlow();controls();matchHud();opponents();singleDraft();lobbyFlow(false);lobbyFlow(true);
+    changelogFlow();
+    {
+        Rush r;assert(!r.netPanel);r.action(Opt);
+        r.key(VK_RIGHT);assert(r.page==Options && r.settingsTab==MediaTab);
+        r.rate=5;r.action(Cap);assert(r.rateLabel()==L"Không giới hạn" && r.renderLimit(false)==60);
+        r.action(Cap);assert(rates[r.rate]==60);r.action(Cap,-1);assert(rates[r.rate]==0);
+        r.key(VK_RIGHT);assert(r.page==Bindings);
+        r.action(BindKey);r.key(VK_ESCAPE);assert(r.binding==-1 && r.keys==Rush::defaults);
+        r.key(VK_ESCAPE);assert(r.page==Options && r.settingsTab==MediaTab);
+        r.action(OpenKeys);assert(r.page==Bindings);
+        r.action(BindKey);r.key('E');assert(r.keys[0]=='E' && r.keys[1]=='Q' && r.loadKeys()==r.keys);
+        r.action(BindKey+int(Rush::Network));r.key(VK_F11);
+        assert(r.keys[Rush::ScreenKey]==VK_F8);
+        r.action(SaveOptions);assert(r.page==Home);
+        r.show(Play);assert(r.renderLimit(false)==0 && r.renderLimit(true)==15);
+        r.key(VK_F6);assert(r.renderLimit(false)==60 && r.prefs.read(L"Rate")==0);
+        r.rate=5;r.key(VK_F6);assert(!r.renderLimit(false) && r.prefs.read(L"Rate")==rateCount-1);
+        r.solo=false;r.show(Waiting);r.key(VK_F11);assert(r.netPanel);
+        r.show(Play);assert(!r.netPanel);r.key(VK_F11);assert(r.netPanel);
+        r.show(Score);r.show(Play);assert(!r.netPanel);r.key(VK_F11);assert(r.netPanel);
+        r.action(ResetKeys);assert(r.loadKeys()==Rush::defaults);r.key(VK_F8);assert(!r.netPanel);
+    }
+    {
+        Rush r;r.previewSkill=Expansion;r.show(Skills);
+        assert(r.gridFirst==2 && r.columns()==4);
+        r.handle(WM_MOUSEWHEEL,MAKEWPARAM(0,WHEEL_DELTA),0);assert(r.gridFirst==1);
+        r.key(VK_HOME);assert(r.gridFirst==0);r.key(VK_END);assert(r.gridFirst==2);
+        r.key(VK_DOWN);assert(r.gridFirst==0 && r.previewSkill==1);
+        r.show(DraftRoom);r.lan.snap.startDraft(0);r.solo=true;r.update(0);
+        assert(r.gridFirst==0 && r.columns()==6);
+        r.handle(WM_MOUSEWHEEL,MAKEWPARAM(0,-WHEEL_DELTA),0);assert(r.gridFirst==1);
+        r.action(DraftCard+Expansion);r.action(ConfirmDraft);assert(r.lan.snap.draft.log[0]==Expansion);
+        std::cout<<"Skill and draft scroll PASS"<<std::endl;
+    }
+    controls();matchHud();opponents();singleDraft();lobbyFlow(false);lobbyFlow(true);
 }

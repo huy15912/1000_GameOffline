@@ -260,7 +260,65 @@ static void protectedServe(){
     }
     std::cout<<"400 contested serves, 0.5 s max rally "<<worst<<" PASS"<<std::endl;
 }
+static void newActives(){
+    Match m;
+    auto setup=[&](int a,int b){
+        m.begin({},{{a,b}},{{a,b}},false);m.phase=Live;
+        for(auto& s:m.f.side)s.charge=100;
+        m.f.puck[0]={{500,M},{900,0}};
+    };
+    auto& p=m.f.side[0];auto& q=m.f.side[1];auto& d=m.f.puck[0];
+    setup(ResetSpeed,Silence);
+    d.dash=50;d.momentum=1600;assert(m.cast(0,0) && !d.dash && d.v.len()==serveSpeed);
+    assert(m.cast(0,1) && !m.cast(1,0));
+    for(int j=0;j<720;++j){
+        d={{500,M},{200,0}};m.step();
+        if(j==358)assert(q.silent==1);
+        if(j==359)assert(!q.silent && p.fx[Silence]>0);
+        if(j==718)assert(p.fx[ResetSpeed]>0 && p.fx[Silence]>0);
+    }
+    assert(!q.silent && !p.fx[ResetSpeed] && !p.fx[Silence]);
+    setup(Donate,Gravity);p.charge=40;q.charge=80;
+    assert(m.cast(0,0) && p.charge==26 && q.charge==64 && p.capacity()==110 && q.capacity()==90 && p.bonus==16);
+    m.serve();assert(p.drainRounds==1);m.serve();assert(p.capacity()==100 && q.capacity()==100);
+    m.phase=Live;p.charge=100;assert(m.cast(0,0));m.serve();m.serve();m.phase=Live;
+    assert(!m.cast(0,0) && p.donations==2);
+    assert(m.cast(0,1));d={{200,200},{100,0}};m.accelerate(d);assert(d.v.y>0 && d.v.x<100);
+    setup(Mine,Expansion);p.passive=Spammer;p.charge=150;
+    for(int j=0;j<3;++j){
+        p.p={120.f+j*105,120};assert(m.cast(0,0));p.fx[Mine]=0;
+    }
+    assert(!m.cast(0,0) && p.mineCount()==3);
+    p.mines[0].ticks=1000;d={{145,120},{1450,0}};m.aim[0]=p.p;m.step();
+    assert(p.mineCount()==2 && d.mineBoost && m.f.ceiling(d)==2*maxSpeed);
+    p.charge=100;assert(m.cast(0,1) && m.f.width()==1500);
+    assert(m.cast(1,1) && m.f.width()==2000);
+    assert(Match::padBound(m.f,{-400,M},0,0).x==-400);
+    assert(Match::padBound(m.f,{1400,M},1,0).x==1400);
+    d={{1450,90},{800,0}};assert(m.cast(1,1) && m.f.width()==1500 && d.p.x<1250);
+    p.charge=40;for(int j=0;j<4;++j)m.serve();
+    assert(p.wide==1 && p.charge==0);m.serve();assert(!p.wide && m.f.width()==1000);
+    setup(Expansion,Donate);assert(m.cast(0,0));m.serve();assert(!p.wide);
+    for(int rage:{19,20,60,100,150}){
+        setup(AllIn,1);p.passive=Spammer;p.charge=float(rage);
+        if(rage<20){assert(!m.cast(0,0));continue;}
+        assert(m.cast(0,0) && p.charge==0);
+        d.v={1200,0};m.boostHit(0,d);
+        assert(d.unlimited && d.v.x==(rage==20?2400:rage==60?3000:3600));
+        d.p={980,80};m.step();assert(!d.unlimited && d.v.len()<=maxSpeed+.1f);
+        p.charge=100;assert(m.cast(0,0));d={{820,M},{1200,0}};m.boostHit(0,d);
+        m.step();assert(!d.unlimited && d.v.x<0);
+    }
+    int wins=0;
+    for(int j=0;j<1000;++j){
+        setup(Gamble,1);p.charge=50;assert(m.cast(0,0));
+        assert(p.charge==10 || p.charge==85);wins+=p.charge==85;
+    }
+    assert(wins>420 && wins<580);
+    std::cout<<"8 actives: timers, caps, stacking, cancellation, wall and return PASS"<<std::endl;
+}
 int main(){
+    newActives();
     passiveRules();protectedServe();
     frostTiming();
     powerShotTiming();
@@ -681,10 +739,12 @@ int main(){
     for(int i=0;i<skillCount;++i){
         Gear g;g.skill[0]=i;m.begin({},g,{},false);
         m.phase=Live;m.f.side[0].charge=100;
-        if(i==Flash || i==Frost || i==Magnet)m.f.puck[0]={{240,M},{-700,0}};
+        if(i==Flash || i==Frost || i==Magnet || i==ResetSpeed)m.f.puck[0]={{240,M},{-700,0}};
         if(i==Illusion){m.f.puck[0]={{330,150},{640,0}};m.f.puck[0].owner=0;}
-        assert(m.cast(0,0) && (i==Magnet || !m.cast(0,0)));
-        assert(m.f.side[0].charge==100-cost[i]);
+        assert(m.cast(0,0) && (i==Magnet || i==Expansion || !m.cast(0,0)));
+        float left=m.f.side[0].charge;
+        if(i==Gamble)assert(left==60 || left==100);
+        else assert(left==(i==Donate?80:i==AllIn?0:100-cost[i]));
     }
     m.begin({0},{},{},false);m.phase=Live;assert(!m.cast(0,0));
     m.f.puck[0]={{20,255},{-700,0}};

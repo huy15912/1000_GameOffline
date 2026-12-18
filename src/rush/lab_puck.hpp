@@ -27,7 +27,7 @@ struct PuckGuide{
             sim.finishFlight(d);
             if(d.dash)--d.dash;
             float r=sim.f.radius(d),edge=sim.f.edge(table.map())+r;
-            path[i]=d.p={clamp(d.p.x,r,W-r),clamp(d.p.y,edge,H-edge)};
+            path[i]=d.p={clamp(d.p.x,scene.leftX()+r,scene.rightX()-r),clamp(d.p.y,edge,H-edge)};
         }
         return ticks;
     }
@@ -64,7 +64,7 @@ struct PuckGuide{
         // Không kéo dài đường mô phỏng hay vẽ xuyên qua thành bàn.
         if(distance(end)<r+13){
             tip=path[0]+(tip-path[0]).unit()*(r+13);
-            if(tip.x<0||tip.x>W||tip.y<0||tip.y>H)return;
+            if(tip.x<f.leftX()||tip.x>f.rightX()||tip.y<0||tip.y>H)return;
         }
         float len=10.f;
         auto head=[&](float size,Color color){

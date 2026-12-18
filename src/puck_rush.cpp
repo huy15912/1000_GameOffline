@@ -9,21 +9,23 @@
 #include "rush/lab_puck.hpp"
 namespace {
 using namespace rush;
-enum Screen{Home,Practice,Create,Find,Waiting,Play,Score,Locker,Help,Options,Skills,DraftRoom,Passives,Opponents,Changelog};
+enum Screen{Home,Practice,Create,Find,Waiting,Play,Score,Locker,Help,Options,Skills,DraftRoom,Passives,Opponents,Changelog,Bindings};
 enum Op{Back=1,Single,Duel,Custom,How,Opt,Mute,Go,NewRoom,Ready,Watch,Manual,RoomName,Pin,Nick,Ip,
     Arena,Rule,Tempo,GoalCount,Bot,Adapt,PowerQ,PowerE,Skin,Trail,Burst,Again,Skip,Pause,Resume,ExitGame,
-    Sfx,Music,Motion,Fps,Cap,Full,MapToggle,MapPos,ReplayToggle,RoomPrev,RoomNext,Equip,Card=48,Pick=60,
+    Sfx,Music,Motion,Fps,Cap,Full,MapToggle,MapPos,ReplayToggle,RoomPrev,RoomNext,Equip,Card=48,Pick=67,
     FairToggle=100,DraftToggle,ConfirmDraft,SwapDraft,LobbyMap,LobbyRule,LobbyTempo,DraftCard=120,ChoosePassive=140,PassiveCard=150,
-    PrevArena=170,BotShuffle,LevelShuffle,Strength,ApplyBot,MouseMode,GuideLength,BotCard=180,OpenChanges=200,ChangeTab};
+    PrevArena=170,BotShuffle,LevelShuffle,Strength,ApplyBot,MouseMode,GuideLength,BotCard=180,OpenChanges=200,ChangeTab,OpenKeys=230,ResetKeys,GameTab,MediaTab,SaveOptions,BindKey=240};
 constexpr float radarW=186,radarH=94;
 constexpr Point places[]={{587,5},{12,94},{1162,94},{12,610},{1162,610}};
 constexpr const wchar_t* locations[]={L"Giữa phía trên",L"Trên trái",L"Trên phải",L"Dưới trái",L"Dưới phải",L"Tùy chỉnh"};
 struct Button{Rect rect;int op;};
 struct Dust{V p,v;float life,size;Color color;};
-constexpr int rates[]={60,90,120,144,165,240};
+// Mức 0 bỏ giới hạn vẽ trong trận. Giữ nguyên chỉ số các mức cũ trong cấu hình.
+constexpr int rates[]={60,90,120,144,165,240,0};
+constexpr int rateCount=int(std::size(rates));
 struct Rush:Window{
     Art a;Sound audio;Lan lan;Match match;
-    Frame guestFrame;
+    Frame guestFrame,visualFrame;
     Config setup;Gear kit{{0,1},0,0,0,Spammer};
     int passiveFrom=Home;
     bool fairPlay=true,banPick=false;
@@ -33,11 +35,77 @@ struct Rush:Window{
     bool shiftDown=false;
     float previewStart=0;
     Preferences prefs{L"PuckRush"};
+    enum Shortcut{SlotA,SlotB,Deflect,Radar,Playback,Guide,Network,FrameCap,SoundKey,ScreenKey,Less,More,KeyCount};
+    static constexpr std::array<int,KeyCount> defaults={'Q','E',VK_SPACE,'N','R',VK_F7,VK_F8,VK_F6,'M',VK_F11,VK_OEM_MINUS,VK_OEM_PLUS};
+    static constexpr const wchar_t* titles[]={L"Kỹ năng 1",L"Kỹ năng 2",L"Parry / Bỏ qua phát lại",L"Minimap",L"Bật / tắt phát lại",L"Mũi tên dự báo",
+        L"Thông số mạng",L"Giới hạn FPS",L"Bật / tắt tiếng",L"Toàn màn hình",L"Giảm độ nhạy",L"Tăng độ nhạy"};
+    int binding=-1,settingsTab=GameTab;
+    bool netPanel=false;
+    static int normalized(int k){return k==VK_ADD?VK_OEM_PLUS:k==VK_SUBTRACT?VK_OEM_MINUS:k;}
+    static bool allowed(int k){
+        return (k>='A' && k<='Z') || (k>='0' && k<='9') || (k>=VK_F1 && k<=VK_F12) ||
+            k==VK_SPACE || k==VK_OEM_MINUS || k==VK_OEM_PLUS || (k>=VK_NUMPAD0 && k<=VK_NUMPAD9);
+    }
+    std::array<int,KeyCount> loadKeys()const{
+        auto keys=defaults;
+        for(int i=0;i<KeyCount;++i){
+            keys[i]=prefs.read((L"Hotkey"+to_wstring(i)).c_str(),defaults[i]);
+            if(!allowed(keys[i]) || std::find(keys.begin(),keys.begin()+i,keys[i])!=keys.begin()+i)return defaults;
+        }
+        return keys;
+    }
+    std::array<int,KeyCount> keys=loadKeys();
+    wstring keyText(int i)const{
+        int k=keys[i];
+        if(k==VK_SPACE)return L"Space";
+        if(k==VK_OEM_MINUS)return L"−";
+        if(k==VK_OEM_PLUS)return L"+";
+        if(k>=VK_F1)return L"F"+to_wstring(k-VK_F1+1);
+        if(k>=VK_NUMPAD0)return L"N"+to_wstring(k-VK_NUMPAD0);
+        return wstring(1,wchar_t(k));
+    }
+    wstring keyCap(int i)const{return keys[i]==VK_SPACE?L"Sp":keyText(i);}
+    void saveKeys(){
+        for(int i=0;i<KeyCount;++i)if(!prefs.save((L"Hotkey"+to_wstring(i)).c_str(),keys[i])){
+            notice(L"Không lưu được phím tắt.");break;
+        }
+    }
     LabMouse padMouse;
     PuckGuide arrows;
     bool hidden=prefs.read(L"HiddenMouse",1)!=0,rawReady=false,inSystemMenu=false;
     bool unread=prefs.read(L"ChangelogSeen")<gameVersion;
     int chapter=0,wheelDelta=0;
+    int gridFirst=0,gridWheel=0,grabRow=0;
+    float grabGridY=0;
+    bool gridDrag=false,gridTrack=false;
+    bool gridOpen()const{return page==Skills || (page==DraftRoom && !lan.snap.draft.complete());}
+    int columns()const{return page==Skills?4:6;}
+    int visibleRows()const{return page==Skills?3:2;}
+    int lastGridRow()const{return (skillCount+columns()-1)/columns()-visibleRows();}
+    Rect gridArea()const{return page==Skills?box(62,154,565,432):box(325,223,689,311);}
+    Rect gridBar()const{auto r=gridArea();return box(r.right+2,r.top,28,r.bottom-r.top);}
+    void scrollGrid(int row){
+        row=clamp(row,0,lastGridRow());
+        if(row==gridFirst)return;
+        gridFirst=row;focus=pressed=0;buttons.clear();
+    }
+    void reveal(int id){
+        int row=id/columns();
+        gridFirst=clamp(clamp(gridFirst,row-visibleRows()+1,row),0,lastGridRow());
+    }
+    void dragGrid(){
+        auto r=gridArea();
+        float step=(r.bottom-r.top)/(gridTrack?lastGridRow()+visibleRows():visibleRows());
+        float dy=(mouse().y-grabGridY)*(gridTrack?1:-1);
+        scrollGrid(grabRow+int(std::round(dy/step)));
+    }
+    void scrollBar(){
+        auto r=gridBar();
+        float step=(r.bottom-r.top)/(lastGridRow()+visibleRows());
+        bool hot=inside(r,mouse()) || gridDrag;
+        fill(box(r.left+10,r.top,8,r.bottom-r.top),0x24344b,4);
+        fill(box(r.left+9,r.top+gridFirst*step,10,step*visibleRows()),hot?lime:cyan,5);
+    }
     int page=Home,backTo=Home,focus=0,pressed=0,edit=0,offset=0,rate=3,fps=0,singleRound=0;
     int lastSerial=0,lastPhase=Serve;
     Point pointerAim{};
@@ -83,6 +151,7 @@ struct Rush:Window{
         if(GetCapture()==hwnd)ReleaseCapture();
     }
     int hover()const{for(auto it=buttons.rbegin();it!=buttons.rend();++it)if(inside(it->rect,mouse()))return it->op;return 0;}
+    bool customF11()const override{return true;}
     bool hidePointer()const override{return padMouse.active;}
     bool clickable()const override{return hover()!=0;}
     int me()const{return !solo && lan.mode==Lan::Guest?1:0;}
@@ -153,10 +222,14 @@ struct Rush:Window{
         lan.target=next;moved=true;
     }
     void show(int n){
+        if(gridDrag){gridDrag=false;if(hwnd && GetCapture()==hwnd)ReleaseCapture();}
+        gridFirst=gridWheel=0;
         if(n!=Play)padMouse.release(hwnd,true);
         endDrag();
         if(dragLevel){dragLevel=false;if(GetCapture()==hwnd)ReleaseCapture();}
-        page=n;age=0;focus=pressed=edit=0;buttons.clear();paused=false;
+        // Chỉ mở bảng mạng khi người chơi yêu cầu trong phòng hoặc trận hiện tại.
+        if(n==Play || (n==Waiting && page!=Skills && page!=Passives))netPanel=false;
+        page=n;if(n==Skills)reveal(previewSkill);age=0;focus=pressed=edit=0;buttons.clear();paused=false;
         if(page!=Play && page!=Score)audio.change(0);
     }
     void leave(){
@@ -167,7 +240,7 @@ struct Rush:Window{
         for(auto& path:tracks)path.clear();
         hit=flash=bank=0;lastSerial=0;lastPhase=Serve;dust.clear();moved=false;
         lan.target={878,M};padMouse.clear();
-        guestFrame=lan.snap.f;
+        visualFrame=guestFrame=lan.snap.f;
         if(me() && !spectator())lan.target=guestFrame.side[1].p;
     }
     void enterDraft(){
@@ -193,6 +266,7 @@ struct Rush:Window{
         if(seenTurn!=d.turn){
             seenTurn=d.turn;turnStart=now;chosen=-1;pressed=focus=0;
             if(d.complete()){
+                if(gridDrag){gridDrag=false;if(hwnd && GetCapture()==hwnd)ReleaseCapture();}
                 if(solo)s.ok[1]=1;
                 if(!me())s.gear[0].passive=kit.passive;
             }
@@ -223,11 +297,11 @@ struct Rush:Window{
             }else if(op==ConfirmDraft){
                 if(me())lan.ready=!lan.ready;else s.ok[0]^=1;
             }
-        }else if(myTurn()){
+        }else if(myTurn() && (!me() || lan.choice<0)){
             int id=op-DraftCard;
             if(id>=0 && id<skillCount && d.find(id)<0)chosen=id;
             if(op==ConfirmDraft && chosen>=0 && d.find(chosen)<0){
-                if(me())lan.choice=chosen;
+                if(me()){lan.submitChoice(chosen);lan.ready=false;}
                 else s.select(0,d.turn,chosen);
             }
         }
@@ -241,6 +315,10 @@ struct Rush:Window{
         if(lastPair==4*b+variant)variant=(variant+1+match.randN(3))%4;
         lastPair=4*b+variant;
         Gear bot=botGear(b,variant);
+        if(!banPick && setup.powers() && variant==3){
+            constexpr int specials[]={Gamble,ResetSpeed,AllIn,Gravity,Mine,Expansion,Silence,Donate};
+            bot.skill[1]=specials[b];
+        }
         constexpr int finish[]={Berserker,Momentum,QuickDraw},control[]={Oracle,Capacitor,Spammer};
         bot.passive=b==reaper?finish[match.randN(3)]:b==maestro?control[match.randN(3)]:match.randN(passiveCount);
         if(cost[bot.skill[0]]+cost[bot.skill[1]]>=100 && !banPick)bot.passive=Spammer;
@@ -259,6 +337,16 @@ struct Rush:Window{
     void action(int op,int d=1){
         if(!op)return;
         if(op!=Mute)audio.play(Sound::Click);
+        if(page==Bindings && op>=BindKey && op<BindKey+int(KeyCount)){
+            binding=op-BindKey;focus=op;toast=0;return;
+        }
+        if(op==OpenKeys || op==GameTab || op==MediaTab){
+            binding=-1;toast=0;
+            if(op!=OpenKeys)settingsTab=op;
+            show(op==OpenKeys?Bindings:Options);focus=op;return;
+        }
+        if(op==SaveOptions){binding=-1;toast=0;save();show(backTo);return;}
+        if(op==ResetKeys){keys=defaults;binding=-1;notice(L"Đã khôi phục 12 phím mặc định.");saveKeys();return;}
         if(op==Nick || op==Pin || op==RoomName || op==Ip){edit=op;return;}
         edit=0;
         if(page==DraftRoom && op!=Back && op!=Mute){draftAction(op);return;}
@@ -315,8 +403,10 @@ struct Rush:Window{
             if(!lan.browse()){notice(L"Không thể mở LAN");break;}
             solo=false;show(Find);break;
         case Custom:case How:case Opt:
+            if(op==Opt)settingsTab=GameTab;
             backTo=page;show(op==Custom?Locker:op==How?Help:Options);break;
         case Back:
+            if(page==Bindings){binding=-1;toast=0;show(Options);focus=OpenKeys;break;}
             if(page==Changelog){show(Home);break;}
             if(page==Opponents){show(botFrom);break;}
             if(page==Skills){show(skillFrom);break;}
@@ -418,18 +508,18 @@ struct Rush:Window{
         case Music:audio.music=!audio.music;audio.update();break;
         case Motion:reduced=!reduced;break;
         case Fps:showFps=!showFps;break;
-        case Cap:rotate(rate,6,d);break;
+        case Cap:rotate(rate,rateCount,d);break;
         case Full:toggleFullscreen();break;
         }
     }
     void parryInput(){
-        if(page!=Play || paused || spectator() || gear(me()).passive!=Parry || !cfg().powers())return;
+        if(page!=Play || paused || spectator() || lan.stalled() || gear(me()).passive!=Parry || !cfg().powers())return;
         if(me()){
             if(lan.snap.phase==Live && !guestFrame.side[1].parry)++lan.key[3];
         }else match.tryParry(0);
     }
     void cast(int k){
-        if(page!=Play||paused||spectator())return;
+        if(page!=Play||paused||spectator()||lan.stalled())return;
         if(!cfg().powers()){notice(L"Luật này tắt kỹ năng");return;}
         if(!hidden && moved){
             if(me())lan.target=a.unproj(pointerAim);
@@ -443,7 +533,12 @@ struct Rush:Window{
     }
     void missedSkill(int k,const Player& p){
         int id=gear(me()).skill[k];
-        if(p.fx[id]>0)notice(L"Kỹ năng đang dùng");
+        if(p.silent)notice(L"Silence đang khóa kỹ năng");
+        else if(id==Donate && p.drainRounds)notice(L"Donate vẫn còn hiệu lực");
+        else if(id==Donate && p.donations>=2)notice(L"Đã dùng Donate 2 lần trong trận");
+        else if(id==Mine && p.mineCount()>=3)notice(L"Đã đặt đủ 3 quả mìn");
+        else if((id==ResetSpeed || id==Silence) && p.fx[id]>0)notice(L"Kỹ năng đang hồi");
+        else if(p.fx[id]>0)notice(L"Kỹ năng đang dùng");
         else if(id==Frost && p.frostCooldown>0)notice(L"Frost đang hồi");
         else if(id==Frost && p.charge==cost[Frost])notice(L"Đánh trả thêm để còn nộ duy trì Frost sau khi bật.");
         else if(p.charge<cost[id])notice(wstring(names[id])+L" cần "+to_wstring(cost[id])+L" nộ");
@@ -513,6 +608,9 @@ struct Rush:Window{
             }
         }
         if(phase==Replay || lastSerial==f.serial)return;
+        playEffect(f);
+    }
+    void playEffect(const Frame& f){
         lastSerial=f.serial;
         if(!f.noise)return;
         if(quiet<=0 || f.noise>=3){audio.play(f.noise,f.force);quiet=.039f;}
@@ -529,7 +627,12 @@ struct Rush:Window{
         if(lan.mode!=Lan::Off)net();
         if(page==DraftRoom)updateDraft();
         syncPointer();
-        if(page==Play && !(paused && solo)){
+        if(page==Play && !solo)lan.sampleTicks(match);
+        if(page==Play && !solo && lan.stalled()){
+            // Giữ trận, tiếp tục gửi xác nhận hai chiều và bỏ phần rê khi mất tín hiệu.
+            bank=0;padMouse.clear();
+            if(me())lan.transmit(match);
+        }else if(page==Play && !(paused && solo)){
             if(!hidden && !paused && moved && !spectator()){
                 auto v=a.unproj(pointerAim);
                 if(me())lan.target=v;else match.aim[0]=v;
@@ -555,7 +658,14 @@ struct Rush:Window{
                 }
                 lan.transmit(match);
                 guestFrame=lan.playingFrame();
-                animate(guestFrame,lan.snap.phase);
+                // Chỉ làm mượt bản sao để tránh dùng đĩa trễ khi chặn đường vợt.
+                visualFrame=guestFrame;lan.smoothView(visualFrame);
+                if(lan.snap.phase==Live)for(auto& fx:lan.effects){
+                    if(fx.serial==guestFrame.serial || fx.serial==lastSerial)continue;
+                    Frame cue{};cue.serial=fx.serial;cue.noise=fx.noise;cue.force=fx.force;cue.impact=fx.impact;
+                    playEffect(cue);
+                }
+                animate(visualFrame,lan.snap.phase);
             }
         }
         for(auto& v:dust){v.life-=delta;v.p=v.p+v.v*delta;v.v=v.v*(1-2*delta);}
@@ -681,7 +791,7 @@ struct Rush:Window{
         wstring edition=entry.version<=20101?L"PIXELDECK  ":entry.version==gameVersion?L"PUCK RUSH  ":L"ĐẾN BẢN PUCK RUSH  ";
         txt(461,162,580,34,edition+versionText(entry.version),15,tint,800);
         txt(460,193,736,50,entry.title,30,white,800);
-        if(chapter==1 || chapter==2)helmet(a,chapter==2?maestro:reaper,{1228,204},.79f);
+        if(entry.botIcon>=0)helmet(a,entry.botIcon,{1228,204},.79f);
         else emblem(1209,190,1.05f);
         for(int j=0;j<4;++j){
             auto& row=entry.items[j];
@@ -742,7 +852,7 @@ struct Rush:Window{
                 if(passive)icon(box(x+7,664,36,40),wchar_t(passives[z].glyph),21,tint);
                 else{
                     fill(box(x+11,669,30,30),tint,7);
-                    txt(x+11,668,30,31,j?L"E":L"Q",16,ink,900,center);
+                    txt(x+11,668,30,31,keyCap(j),keyCap(j).size()>2?12:16,ink,900,center);
                 }
                 txt(x+49,654,122,60,passive?passives[z].name:names[z],17,white,700);
                 zone(passive?ChoosePassive:j?PowerE:PowerQ,r);
@@ -872,8 +982,8 @@ struct Rush:Window{
         choice(Tempo,993,442,301,L"Nhịp độ",tempos[c.tempo]);
         choice(c.powers()?DraftToggle:0,680,518,614,L"Kỹ năng",!c.powers()?L"Tắt theo luật":banPick?L"Cấm / Chọn":L"Tự chọn");
         if(c.powers() && !banPick){
-            choice(PowerQ,680,592,301,L"Q",names[kit.skill[0]]);
-            choice(PowerE,993,592,301,L"E",names[kit.skill[1]]);
+            choice(PowerQ,680,592,301,keyText(0),names[kit.skill[0]]);
+            choice(PowerE,993,592,301,keyText(1),names[kit.skill[1]]);
         }else txt(684,592,610,63,c.powers()?L"Mỗi bên cấm 2, chọn 2. Mỗi lượt có 15 giây.":L"Chọn Arcade, Chaos, Multi Puck hoặc Survival để dùng kỹ năng.",17,gray);
         txt(680,306,614,35,L"ID  "+lan.identity.display()+(fairPlay?L"    /    Chỉ đấu cùng bản, khán giả được miễn":L"    /    Cho phép ID khác"),15,fairPlay?lime:gray);
         btn(Go,680,670,614,66,L"Tạo phòng",true,22,0xe768);
@@ -934,7 +1044,7 @@ struct Rush:Window{
             if(present)txt(x+20,359,550,33,ready?L"Đã sẵn sàng":L"Chưa sẵn sàng",18,ready?lime:gray,700,center);
             if(own && free){
                 for(int j:{0,1})btn(j?PowerE:PowerQ,x+22+279*j,408,267,58,
-                    wstring(j?L"E    /    ":L"Q    /    ")+names[kit.skill[j]]+L"   ›",false,17);
+                    keyText(j)+L"   /   "+names[kit.skill[j]]+L"   ›",false,17);
             }else if(present)txt(x+10,407,570,58,!s.cfg.powers()?L"Không dùng kỹ năng":s.banPick?
                 L"Cấm 2  ·  Chọn 2 sau khi sẵn sàng":L"Ẩn kỹ năng đến khi vào trận",17,gray,600,center);
         }
@@ -948,7 +1058,7 @@ struct Rush:Window{
             btn(Ready,free?650:411,608,free?487:538,73,ok?L"Hủy sẵn sàng":s.banPick?L"Sẵn sàng cấm / chọn":L"Sẵn sàng",!ok,22);
         }else txt(100,607,1160,74,L"Đợi cả hai người chơi sẵn sàng",21,white,650,center);
         txt(103,691,1154,38,!lan.note.empty()?lan.note:host?L"Đổi bàn, luật hoặc nhịp độ sẽ hủy sẵn sàng của cả hai.":
-            free && !spectator()?L"Bấm Q hoặc E để đổi kỹ năng. Bạn cần xác nhận sẵn sàng lại sau khi đổi.":L"Khi cả hai sẵn sàng, trận đấu tự bắt đầu.",17,gray,600,center);
+            free && !spectator()?L"Bấm "+keyText(0)+L" hoặc "+keyText(1)+L" để đổi kỹ năng. Bạn cần xác nhận sẵn sàng lại sau khi đổi.":L"Khi cả hai sẵn sàng, trận đấu tự bắt đầu.",17,gray,600,center);
         if(host && !lan.addresses.empty())txt(100,731,1160,38,L"IP máy chủ    "+lan.addresses,17,cyan,600,center);
     }
     void passivePanel(bool draft){
@@ -987,9 +1097,9 @@ struct Rush:Window{
             Gear g=s.gear[me()];
             if(me())s.draft.equip(g,1,lan.swap);
             bool ok=me()?lan.ready:s.ok[0];
-            txt(70,637,545,40,L"Q   "+wstring(names[g.skill[0]])+L"      /      E   "+names[g.skill[1]],19,white,750);
+            txt(70,637,545,40,keyText(0)+L"   "+wstring(names[g.skill[0]])+L"      /      "+keyText(1)+L"   "+names[g.skill[1]],19,white,750);
             txt(70,679,545,40,L"Nội tại   /   "+wstring(passives[pick].name),18,lime,700);
-            btn(SwapDraft,626,648,241,66,L"Đổi Q ↔ E",false,19);
+            btn(SwapDraft,626,648,241,66,L"Đổi "+keyText(0)+L" ↔ "+keyText(1),false,19);
             btn(ConfirmDraft,886,648,409,66,ok?L"Hủy sẵn sàng":L"Sẵn sàng",!ok,21);
         }else{
             txt(70,658,650,46,L"Đang trang bị    /    "+wstring(passives[pick].name),20,lime,700);
@@ -1002,7 +1112,7 @@ struct Rush:Window{
         int who=done?-1:d.actor(d.turn);
         Color tone=ban?0xff9082:lime;
         wstring title=done?L"Chốt bộ kỹ năng":mine?L"Lượt của bạn":wstring(s.names[who]);
-        top(title,done?L"Đổi vị trí Q và E trước khi vào trận.":L"Lượt "+to_wstring(d.turn+1)+L" / 8     •     Mỗi bên cấm 2, chọn 2     •     Hết giờ sẽ tự chọn");
+        top(title,done?L"Đổi vị trí hai kỹ năng trước khi vào trận.":L"Lượt "+to_wstring(d.turn+1)+L" / 8     •     Mỗi bên cấm 2, chọn 2     •     Hết giờ sẽ tự chọn");
         fill(box(862,47,225,52),0x182944,12);
         txt(879,48,125,49,done?L"CHUẨN BỊ":ban?L"CẤM":L"CHỌN",17,tone,850);
         txt(993,48,76,49,to_wstring((d.ms+999)/1000)+L"s",23,d.ms<4000?0xff9082:white,900,right);
@@ -1031,7 +1141,7 @@ struct Rush:Window{
                 int id=done?g.skill[k]:d.selection(i,k);
                 float y=309+k*43;
                 fill(box(x+15,y,216,38),0x1c2d45,7);
-                txt(x+27,y,26,38,k?L"E":L"Q",16,c,800);
+                txt(x+27,y,26,38,keyCap(k),keyCap(k).size()>2?11:16,c,800);
                 txt(x+55,y,164,38,id<0?L"—":names[id],17,id<0?gray:white,700);
             }
             txt(x+15,405,216,25,L"ĐÃ CẤM",14,gray,750);
@@ -1041,31 +1151,35 @@ struct Rush:Window{
             }
         }
         int inspect=chosen;
+        mine=mine && (!me() || lan.choice<0);
         for(int j=0;j<skillCount;++j){
-            float x=326+(j%5)*144,y=223+(j/5)*161;
-            auto r=box(x,y,132,150);
+            int row=j/6-gridFirst;
+            if(row<0 || row>=2)continue;
+            float x=325+(j%6)*116,y=223+row*161;
+            auto r=box(x,y,108,150);
             int step=d.find(j);
-            bool used=step>=0,on=inside(r,mouse()) || focus==DraftCard+j;
+            bool used=step>=0,on=focus?focus==DraftCard+j:inside(r,mouse());
             if(on)inspect=j;
             bool marked=j==chosen && !used;
             Color c=skills[j].color;
             fill(r,marked?0x263b53:on?0x203149:0x142137,14);
             if(!used && mine)buttons.push_back({r,DraftCard+j});
-            skillIcon(a,j,{x+66,y+51},(on || marked)?clock:0);
-            txt(x+1,y+86,130,33,names[j],17,white,800,center);
+            compactSkill(j,{x+54,y+48},.88f,(on || marked)?clock:0);
+            txt(x+1,y+86,106,28,names[j],15,white,800,center);
             if(used)fill(r,base,14,.59f);
             bool banned=used && d.ban(step);
-            txt(x+2,y+115,128,27,used?(banned?L"Đã cấm":L"Đã chọn"):to_wstring(cost[j])+L" nộ",
+            txt(x+2,y+115,104,27,used?(banned?L"Đã cấm":L"Đã chọn"):to_wstring(cost[j])+L" nộ",
                 15,used?(banned?0xff9082:lime):c,750,center);
             border(r,marked?tone:on?white:0x30415d,14,marked?3:on?2:1);
         }
+        if(!done)scrollBar();
         panel(box(62,560,1234,173));
         if(done){
             bool ok=me()?lan.ready:s.ok[0];
             txt(89,581,585,58,L"4 lượt cấm  ·  4 lượt chọn",26,white,800);
             txt(90,641,591,49,L"Trận đấu tự bắt đầu khi hết giờ hoặc khi cả hai sẵn sàng.",17,gray);
             if(!spectator()){
-                btn(SwapDraft,706,611,221,68,L"Đổi Q ↔ E",false,19);
+                btn(SwapDraft,706,611,221,68,L"Đổi "+keyText(0)+L" ↔ "+keyText(1),false,19);
                 btn(ConfirmDraft,944,611,322,68,ok?L"Hủy sẵn sàng":L"Sẵn sàng",!ok,21);
             }
         }else{
@@ -1074,7 +1188,7 @@ struct Rush:Window{
                 for(int j=0;j<3;++j)txt(90,624+j*28,750,28,skills[inspect].detail[j],16,white);
             }else{
                 txt(90,628,750,38,inspect>=0?skills[inspect].summary:L"Di chuột lên một ô để xem hiệu ứng.",18,white);
-                txt(90,668,750,32,L"Giữ Shift để xem chi tiết.",16,gray);
+                txt(90,668,750,32,L"Cuộn để xem thêm   ·   Giữ Shift để xem chi tiết.",16,gray);
             }
             if(mine && chosen>=0)btn(ConfirmDraft,862,605,405,78,wstring(ban?L"Cấm   /   ":L"Chọn   /   ")+names[chosen],true,20);
             else txt(850,610,417,68,mine?L"Chọn ô để xác nhận":spectator()?L"Đang xem":me() && lan.choice>=0?L"Đang gửi…":L"Chưa đến lượt bạn",18,gray,650,center);
@@ -1092,14 +1206,14 @@ struct Rush:Window{
         choice(Burst,638,324,658,L"Ghi bàn",blasts[kit.burst]);
         for(int i:{0,1}){
             int k=kit.skill[i];
-            choice(i?PowerE:PowerQ,638,408+i*101,658,i?L"Kỹ năng E":L"Kỹ năng Q",names[k],
+            choice(i?PowerE:PowerQ,638,408+i*101,658,L"Kỹ năng "+keyText(i),names[k],
                 to_wstring(cost[k])+L" năng lượng   ·   "+effect[k]);
         }
         btn(ChoosePassive,638,616,658,55,L"Nội tại    /    "+wstring(passives[kit.passive].name),false,19);
         btn(Back,638,684,658,54,L"Xong",true,20);
     }
     void skillPanel(){
-        wstring keyName=slot?L"E":L"Q";
+        wstring keyName=keyText(slot);
         top(L"Chọn kỹ năng",L"Chọn một ô để gán cho phím "+keyName+L". Chọn kỹ năng của phím còn lại để đổi chỗ.");
         if(focus>=Card && focus<Card+skillCount && previewSkill!=focus-Card){
             previewSkill=focus-Card;previewStart=t;
@@ -1108,8 +1222,10 @@ struct Rush:Window{
         auto& info=skills[id];Color c=info.color;
         float elapsed=t-previewStart;
         for(int j=0;j<skillCount;++j){
-            float x=62+148*(j%4)+(j>=8?148:0),y=154+148*(j/4);
-            Rect r=box(x,y,136,136);
+            int row=j/4-gridFirst;
+            if(row<0 || row>=3)continue;
+            float x=62+144*(j%4),y=154+148*row;
+            Rect r=box(x,y,134,136);
             buttons.push_back({r,Card+j});
             bool chosen=j==id;
             Color tint=skills[j].color;
@@ -1118,14 +1234,16 @@ struct Rush:Window{
             border(r,chosen?tint:0x314461,15,chosen?3.f:1.f);
             if(kit.skill[0]==j || kit.skill[1]==j){
                 fill(box(x+8,y+8,26,24),tint,6);
-                txt(x+8,y+7,26,24,kit.skill[0]==j?L"Q":L"E",15,base,900,center);
+                txt(x+8,y+7,26,24,keyCap(kit.skill[0]!=j),keyCap(kit.skill[0]!=j).size()>2?11:15,base,900,center);
             }
-            txt(x+92,y+6,33,24,to_wstring(cost[j]),15,gray,700,right);
-            skillIcon(a,j,{x+68,y+49},chosen&&!reduced?elapsed:0);
-            txt(x+2,y+85,132,26,names[j],18,white,800,center);
-            txt(x+2,y+108,132,22,skills[j].label,14,tint,650,center);
+            txt(x+92,y+6,35,24,to_wstring(cost[j]),15,gray,700,right);
+            compactSkill(j,{x+67,y+50},.94f,chosen&&!reduced?elapsed:0);
+            txt(x+1,y+85,132,26,names[j],18,white,800,center);
+            txt(x+1,y+108,132,22,skills[j].label,14,tint,650,center);
         }
-        txt(62,601,560,34,L"PHÍM TRANG BỊ",16,gray,750);
+        scrollBar();
+        txt(326,601,310,34,L"Cuộn để xem thêm  ·  "+to_wstring(gridFirst*4+1)+L"–"+to_wstring(std::min(skillCount,(gridFirst+3)*4))+L" / 18",16,gray,600,right);
+        txt(62,601,260,34,L"PHÍM TRANG BỊ",16,gray,750);
         for(int i:{0,1}){
             float x=62+296*i;int k=kit.skill[i],op=i?PowerE:PowerQ;
             Rect r=box(x,646,284,88);
@@ -1134,13 +1252,13 @@ struct Rush:Window{
             fill(r,on?0x213450:0x142137,14);
             border(r,on?white:i==slot?lime:0x354c69,14,on||i==slot?2.5f:1);
             fill(box(x+18,667,46,46),i==slot?lime:0xb7c9de,9);
-            txt(x+18,666,46,46,i?L"E":L"Q",24,base,900,center);
+            txt(x+18,666,46,46,keyCap(i),keyCap(i).size()>2?17:24,base,900,center);
             txt(x+80,654,199,36,names[k],21,white,750);
             txt(x+80,690,199,30,i==slot?L"Đang chọn":L"Chuyển sang phím này",15,i==slot?lime:gray);
         }
         panel(box(676,154,620,580));
         txt(706,171,350,62,names[id],34,white,850);
-        txt(1040,181,226,42,to_wstring(cost[id])+(id==Frost?L" nộ + 5 nộ/giây":L" năng lượng"),19,c,750,right);
+        txt(1040,181,226,42,id==AllIn?L"Từ 20 nộ":id==Expansion?L"100 + 10 nộ/ván":to_wstring(cost[id])+(id==Frost?L" nộ + 5 nộ/giây":L" năng lượng"),19,c,750,right);
         fill(box(698,244,576,221),base,15);
         target->PushAxisAlignedClip(box(698,244,576,221),D2D1_ANTIALIAS_MODE_ALIASED);
         float progress=demo(a,id,{986,354},elapsed,reduced);
@@ -1156,17 +1274,17 @@ struct Rush:Window{
             txt(774,566,490,29,L"Giữ để xem cách dùng chi tiết",17,gray,550);
         }
         bool swap=kit.skill[1-slot]==id,current=kit.skill[slot]==id;
-        btn(Equip,706,632,560,71,swap?L"Đổi chỗ Q và E":current?L"Giữ "+wstring(names[id])+L" trên "+keyName:L"Gán "+wstring(names[id])+L" cho "+keyName,true,21);
+        btn(Equip,706,632,560,71,swap?L"Đổi chỗ "+keyText(0)+L" và "+keyText(1):current?L"Giữ "+wstring(names[id])+L" trên "+keyName:L"Gán "+wstring(names[id])+L" cho "+keyName,true,21);
         if(focus==Equip)border(box(701,627,570,81),white,15,2);
     }
     void guide(){
         top(L"Cách chơi",L"Đánh đĩa lọt vào khe sáng cuối sân đối thủ. Vợt chỉ đi trong nửa sân của mình.");
-        const wchar_t* hints[]={L"Rê chuột để di chuyển vợt. Sân của bạn luôn ở bên trái, kể cả khi vào phòng LAN.",
+        const wstring hints[]={L"Rê chuột để di chuyển vợt. Sân của bạn luôn ở bên trái, kể cả khi vào phòng LAN.",
             L"Quét nhanh để tăng lực. Đánh lệch tâm tạo xoáy. Chạm tường giúp đổi góc sút.",
-            L"Đánh trả và cứu thua để tích năng lượng. Dùng Q hoặc E trong các luật cho phép.",
+            L"Đánh trả và cứu thua để tích năng lượng. Dùng "+keyText(0)+L" hoặc "+keyText(1)+L" để bật kỹ năng.",
             L"Cứ 3 lần ghi bàn, tính cả hai bên, bàn thi đấu sẽ đổi khi giao đĩa. Tỉ số trận vẫn giữ nguyên.",
             L"Đấu LAN qua cùng mạng. Tạo hoặc chọn phòng rồi cả hai bấm Sẵn sàng. Có thể vào xem khi phòng đầy.",
-            L"N bật/tắt bản đồ. Esc rồi kéo bản đồ để di chuyển. R bật/tắt phát lại. Space bỏ qua phát lại."};
+            keyText(Radar)+L" bật/tắt bản đồ. "+keyText(Playback)+L" bật/tắt phát lại. "+keyText(Deflect)+L" bỏ qua phát lại. "+keyText(Network)+L" xem thông số LAN."};
         for(int i=0;i<6;++i){
             float y=164+i*90.f;
             fill(box(63,y,1232,77),0x131e33,13);
@@ -1175,30 +1293,102 @@ struct Rush:Window{
         }
     }
     wstring guideLabel()const{return arrows.fixedTicks?to_wstring(arrows.fixedTicks)+L" tick":wstring(L"Tự động");}
+    wstring rateLabel()const{return rates[rate]?to_wstring(rates[rate])+L" FPS":L"Không giới hạn";}
+    int renderLimit(bool minimized)const{
+        if(minimized)return 15;
+        return page==Play && (!solo || !paused)?rates[rate]:60;
+    }
+    void settingsHeader(){
+        top(L"Cài đặt",page==Bindings?L"Chọn thao tác rồi nhấn phím mới. Phím trùng sẽ đổi chỗ. Nhấn Esc để hủy gán.":
+            L"Nhấp để đổi lựa chọn. Nhấp phải để lùi một mức.");
+        constexpr int ids[]={GameTab,MediaTab,OpenKeys};
+        constexpr wchar_t glyphs[]={0xe7fc,0xe7f4,0xe765};
+        const wchar_t* labels[]={L"Trận đấu",L"Hình ảnh & âm thanh",L"Gán phím tắt"};
+        for(int i=0;i<3;++i){
+            float x=62+i*416;
+            bool selected=ids[i]==(page==Bindings?OpenKeys:settingsTab);
+            auto r=box(x,142,404,64);
+            fill(r,selected?0x283a39:0x152137,13);
+            bool over=zone(ids[i],r);
+            Color c=selected?lime:over?white:gray;
+            icon(box(x+22,142,44,64),glyphs[i],24,c);
+            txt(x+76,142,313,64,labels[i],21,c,750);
+            if(selected)fill(box(x+22,201,360,4),lime,2);
+        }
+    }
+    void bindings(){
+        settingsHeader();
+        txt(66,218,600,40,L"THAO TÁC TRONG TRẬN",16,cyan,800);
+        txt(696,218,600,40,L"HỆ THỐNG & ĐỘ NHẠY",16,cyan,800);
+        for(int i=0;i<KeyCount;++i){
+            float x=i<6?62:692,y=262+(i%6)*66;
+            auto r=box(x,y,606,58);
+            bool active=binding==i;
+            fill(r,active?0x253737:0x162238,11);
+            zone(BindKey+i,r);
+            if(active)border(r,lime,11,2);
+            txt(x+20,y,390,58,titles[i],19,active?lime:white,650);
+            fill(box(x+429,y+8,158,42),active?lime:ink,9);
+            txt(x+429,y+8,158,42,active?L"Nhấn phím…":keyText(i),18,active?base:cyan,750,center);
+        }
+        txt(64,655,1230,38,toast>0?msg:L"Dùng A–Z, 0–9, F1–F12, Space, phím số phụ hoặc − / +. Chuột trái vẫn dùng Parry.",17,toast>0?lime:gray,600);
+        btn(ResetKeys,62,704,316,60,L"Khôi phục mặc định",false,18,0xe777);
+        btn(SaveOptions,994,704,304,60,L"Xong",true,21);
+    }
     void options(){
-        top(L"Cài đặt",L"Nhấp trái để tăng, nhấp phải để giảm. Thiết lập được lưu khi quay lại.");
-        txt(88,166,520,42,L"TRẬN ĐẤU",17,lime,800);
-        txt(700,166,520,42,L"HÌNH ẢNH & ÂM THANH",17,cyan,800);
-        choice(MouseMode,84,205,574,L"Chế độ chuột",hidden?L"Ẩn chuột":L"Hiện chuột",
-            hidden?L"Rê chuột để lái vợt. Dùng − / + trong trận để chỉnh độ nhạy.":L"Vợt đi theo con trỏ trên sân.");
-        choice(GuideLength,84,299,574,L"Mũi tên   [F7]",guideLabel());
-        choice(MapToggle,84,373,574,L"Minimap   [N]",overview?L"Bật":L"Tắt");
-        choice(MapPos,84,447,574,L"Vị trí bản đồ",locations[preset]);
-        choice(ReplayToggle,84,521,574,L"Phát lại   [R]",match.replay?L"Bật":L"Tắt");
-        choice(Bot,84,595,574,L"Đối thủ Single",botSummary());
-        choice(Sfx,701,205,574,L"Âm lượng",to_wstring(audio.volume)+L"%",L"Nhấn M để bật hoặc tắt tiếng.");
-        choice(Music,701,299,574,L"Nhạc sân đấu",audio.music?L"Bật":L"Tắt");
-        choice(Cap,701,373,574,L"Giới hạn FPS",to_wstring(rates[rate]));
-        choice(Fps,701,447,574,L"Hiện FPS",showFps?L"Bật":L"Tắt");
-        choice(Full,701,521,574,L"Toàn màn hình",fullscreen?L"Bật":L"Tắt");
-        choice(Motion,701,595,574,L"Chuyển động",reduced?L"Giảm":L"Đầy đủ");
-        btn(Back,84,677,1191,72,L"Xong",true,22);
+        settingsHeader();
+        bool media=settingsTab==MediaTab;
+        for(int i=0;i<2;++i){
+            float x=62+i*630;
+            panel(box(x,232,606,431));
+            txt(x+24,244,554,48,media?(i?L"ÂM THANH & HIỆU ỨNG":L"MÀN HÌNH"):
+                (i?L"BẢN ĐỒ & PHÁT LẠI":L"ĐIỀU KHIỂN & ĐỐI THỦ"),16,cyan,800);
+        }
+        auto row=[&](int i,int op,const wstring& title,const wstring& value,const wstring& hint,int state=-1){
+            float x=i<3?78:708,y=300+i%3*116;
+            auto r=box(x,y,574,104);
+            fill(r,0x162238,12);zone(op,r);
+            txt(x+18,y+9,255,43,title,20,white,700);
+            if(state<0){
+                txt(x+260,y+9,267,43,value,20,white,750,right);
+                txt(x+532,y+7,32,43,L"›",27,lime,800,center);
+            }else{
+                txt(x+286,y+9,197,43,state?L"Bật":L"Tắt",18,state?lime:gray,700,right);
+                fill(box(x+497,y+17,57,28),state?lime:0x54647a,14);
+                fill(box(x+(state?529:500),y+20,22,22),state?ink:white,11);
+            }
+            txt(x+18,y+53,540,37,hint,17,gray,550);
+        };
+        if(!media){
+            row(0,MouseMode,L"Chế độ chuột",hidden?L"Ẩn chuột":L"Hiện chuột",
+                hidden?L"Rê chuột để lái vợt. Nhấn "+keyText(Less)+L" / "+keyText(More)+L" để chỉnh độ nhạy.":L"Vợt đi theo con trỏ trên sân.");
+            row(1,GuideLength,L"Mũi tên dự báo",guideLabel(),L"Nhấn "+keyText(Guide)+L" để đổi độ dài mũi tên khi chơi.");
+            row(2,Bot,L"Đối thủ Single",botSummary(),L"Chọn bot, độ khó và chế độ thích nghi.");
+            row(3,MapToggle,L"Minimap",L"",L"Nhấn "+keyText(Radar)+L" để ẩn hoặc hiện bản đồ trong trận.",overview);
+            row(4,MapPos,L"Vị trí minimap",locations[preset],L"Cũng có thể kéo bản đồ khi tạm dừng.");
+            row(5,ReplayToggle,L"Phát lại bàn thắng",L"",L"Trong Duel, chủ phòng quyết định cho cả hai bên.",match.replay);
+        }else{
+            row(0,Full,L"Toàn màn hình",L"",L"Nhấn "+keyText(ScreenKey)+L" để chuyển chế độ trong trận.",fullscreen);
+            row(1,Cap,L"Giới hạn FPS",rateLabel(),L"Nhấn "+keyText(FrameCap)+L" trong trận để đổi mức giới hạn.");
+            row(2,Fps,L"Hiện FPS",L"",L"Hiện số khung hình mỗi giây ở góc trên trái.",showFps);
+            row(3,Sfx,L"Âm lượng",audio.muted?L"Đã tắt tiếng":to_wstring(audio.volume)+L"%",L"Nhấn "+keyText(SoundKey)+L" trong trận để bật hoặc tắt tiếng.");
+            row(4,Music,L"Nhạc sân đấu",L"",L"Tắt nhạc nền vẫn giữ âm thanh va chạm.",audio.music);
+            row(5,Motion,L"Giảm chuyển động",L"",L"Giảm rung màn hình và hiệu ứng hạt.",reduced);
+        }
+        txt(65,704,920,60,L"Bảng mạng mặc định ẩn. Nhấn "+keyText(Network)+L" trong Duel để xem.",18,gray);
+        btn(SaveOptions,994,704,304,60,L"Lưu và đóng",true,21);
     }
     static constexpr Color gold=0xffd730,ink=0x060c18;
+    void compactSkill(int id,Point pos,float scaleIcon,float anim){
+        D2D1_MATRIX_3X2_F old;target->GetTransform(&old);
+        target->SetTransform(Art::Mat::Scale(scaleIcon,scaleIcon,pos)*old);
+        skillIcon(a,id,pos,anim);
+        target->SetTransform(old);
+    }
     void minimap(const Frame& f,int map){
         float x=radar.x+9,y=radar.y+6;
         constexpr float w=radarW-18,h=radarH-12;
-        auto pos=[&](V p){return Point{x+clamp(a.view.x(p.x)/W,0.f,1.f)*w,y+clamp(p.y/H,0.f,1.f)*h};};
+        auto pos=[&](V p){return Point{x+clamp((a.view.x(p.x)-f.leftX())/f.width(),0.f,1.f)*w,y+clamp(p.y/H,0.f,1.f)*h};};
         bool on=paused && (dragMap || inside(mapArea(),mouse()));
         fill(mapArea(),ink,13,.97f);
         border(mapArea(),on?lime:0x486381,13,on?2.5f:1.2f);
@@ -1209,7 +1399,9 @@ struct Rush:Window{
         a.ring(pos({W/2,M}),12,0x405873);
         a.stroke({x+w/2,y+edge},{x+w/2,y+h-edge},0x405873);
         for(int i:{0,1}){
-            float goal=i?W:0.f;
+            float goal=i?f.rightX():f.leftX();
+            for(auto& m:f.side[i].mines)if(m.ticks)a.dot(pos(m.p),3,skills[Mine].color);
+            if(f.side[i].fx[Gravity]>0)a.ring(pos(f.side[i].gravity),9,skills[Gravity].color,2);
             a.stroke(pos({goal,f.gate()-f.gap()}),pos({goal,f.gate()+f.gap()}),color(i),4);
             Point v=pos(f.side[i].p);
             a.dot(v,7*f.side[i].radius()/R,ink);a.ring(v,5*f.side[i].radius()/R,color(i),3);
@@ -1226,14 +1418,32 @@ struct Rush:Window{
         float edge=f.edge(cfg().map());
         for(int i:{0,1}){
             const auto& s=f.side[i];
-            float home=i?W:0,dir=i?-1.f:1.f;
+            float home=i?f.rightX():f.leftX(),dir=i?-1.f:1.f;
+            if(s.fx[Gravity]>0){
+                Color tint=skills[Gravity].color;
+                a.disc(s.gravity,160,tint,.09f);a.loop(s.gravity,160,tint,2,.5f);
+                for(int k=0;k<42;++k){
+                    float r=12+std::fmod(k*31.f+140-std::fmod(clock*75,140.f),140.f);
+                    float u=clock*3+k*2.4f+r*.02f;
+                    a.disc(s.gravity+V{std::cos(u),std::sin(u)}*r,3,tint,.8f);
+                }
+                a.loop(s.gravity,14,color(i),4);
+            }
+            for(auto& m:s.mines)if(m.ticks){
+                Color tint=m.ticks>1140?gray:skills[Mine].color;
+                a.disc(m.p,24,ink,.84f);a.loop(m.p,24,color(i),3);
+                a.loop(m.p,13+3*std::sin(clock*9),tint,4);a.disc(m.p,5,white);
+                a.loop(m.p,28,tint,1,m.ticks/1200.f);
+            }
+            if(s.silent)a.loop(s.p,s.radius()+8,skills[Silence].color,4);
+            if(s.fx[AllIn]>0)a.loop(s.p,s.radius()+14,skills[AllIn].color,4);
             if(s.fx[Frost]>0)frostField(a,home,W/2-dir*1.5f,edge,H-edge,s.fx[Frost],clock,reduced);
             if(s.fx[Magnet]>0 && f.held(i)<0){
                 // Chỉ tô phần vòng hút nằm trên sân nhà, kể cả khi bàn thu hẹp.
                 auto rim=[&](int k){
                     float angle=k*2*pi/80;
                     V p=s.p+V{std::cos(angle),std::sin(angle)}*catchRange;
-                    return V{clamp(p.x,i?W/2:0.f,i?W:W/2),clamp(p.y,edge,H-edge)};
+                    return V{clamp(p.x,i?W/2:f.leftX(),i?f.rightX():W/2),clamp(p.y,edge,H-edge)};
                 };
                 Point polygon[80];
                 for(int k=0;k<80;++k)polygon[k]=a.proj(rim(k));
@@ -1278,7 +1488,7 @@ struct Rush:Window{
         }
         for(int i:{0,1}){
             auto& p=f.side[i];Color c=color(i);
-            float guardX=i?W-14:14;
+            float guardX=i?f.rightX()-14:f.leftX()+14;
             if(p.fury)flames(a,p.p,clock,reduced);
             if(p.guard || f.time-p.brokeAt<.36f)
                 fireGuard(a,{guardX,f.gate()},f.gap(),p.guard?-1.f:f.time-p.brokeAt,reduced);
@@ -1448,16 +1658,27 @@ struct Rush:Window{
                 V pad;
                 int target=z==Flash && phase==Live?Match::intercept(f,me(),c.map(),pad):-1;
                 if(z==Flash)ok=ok && target>=0;
+                if(z==Mine && p.mineCount()==3)ok=false;
+                if(z==Donate && (p.drainRounds || p.donations>=2))ok=false;
+                if(z==Expansion && p.wide)active=ok=true;
+                if(p.silent)active=ok=false;
                 fill(box(x,704,225,47),active?0x304729:0x1b283d,11);
                 if(ok || active)border(box(x,704,225,47),lime,11,1.5f);
                 fill(box(x+7,710,36,35),ok||active?lime:0xb7c9de,7);
-                txt(x+7,709,36,35,j?L"E":L"Q",21,ink,900,center);
+                txt(x+7,709,36,35,keyCap(j),keyCap(j).size()>2?14:21,ink,900,center);
                 wstring label=names[z];
                 if(z==Frost && active)label=L"Frost · −5/s";
                 if(cooling)label=L"Frost · Hồi";
                 if(release)label=L"Phóng "+to_wstring(int(std::lround(100*launchFactor(p.fx[z]))))+L"%";
                 if(target>=0 && !active)label=f.puck[target].v.x*(me()?-1.f:1.f)>=0?L"Flash · Công":L"Flash · Thủ";
-                txt(x+53,704,124,45,label,18,white,700);
+                if(z==AllIn && (ok || active)){
+                    float factor=active?p.fx[z]:allInFactor(p.charge);
+                    label=L"All In +"+to_wstring(int(std::round(100*(factor-1))))+L"%";
+                }
+                if(z==Mine)label=L"Mine  "+to_wstring(p.mineCount())+L"/3";
+                if(z==Donate)label=L"Donate  "+to_wstring(2-p.donations)+L"/2";
+                if(z==Expansion && p.wide)label=L"Hủy · "+to_wstring(p.wide)+L" ván";
+                txt(x+53,704,124,45,label,z>=ResetSpeed?16:18,white,700);
                 wstring status=to_wstring(cost[z]);
                 if(active)status=z==Flash || z==CurveShot || (z==Dash && p.fx[z]<=.25f)?L"»":to_wstring(int(std::ceil(p.fx[z])))+L"s";
                 if(z==Magnet && p.magnetWaiting)status=L"Chờ";
@@ -1480,8 +1701,14 @@ struct Rush:Window{
                 }else if(active && (z==Frost || z==Magnet || z==PowerShot)){
                     fill(box(x+5,747,215*p.fx[z]/life[z],3),skills[z].color,1);
                 }
+                if(z==Gamble && p.wager && active)status=p.wager>0?L"+60":L"−15";
+                if(z==Donate && p.drainRounds)status=to_wstring(p.drainRounds)+L"v";
+                if(z==AllIn && (ok || active))status=active?L"»":to_wstring(int(p.charge));
+                if(z==Expansion && p.wide)status=L"×";
+                if(p.silent)status=to_wstring((p.silent+239)/240)+L"s";
                 txt(x+177,704,39,45,status,17,active||ok?lime:gray,750,center);
             }
+            if(p.silent)txt(449,673,462,29,L"SILENCE   ·   Khóa kỹ năng",17,skills[Silence].color,850,center);
             const Rect meter=box(449,760,462,22);
             const int rage=clamp(int(p.charge),0,int(p.capacity()));
             const wstring label=to_wstring(rage)+L"/"+to_wstring(int(p.capacity()));
@@ -1493,6 +1720,11 @@ struct Rush:Window{
                 filled.right=meter.left+(meter.right-meter.left)*rage/p.capacity();
                 target->PushAxisAlignedClip(filled,D2D1_ANTIALIAS_MODE_ALIASED);
                 fill(meter,lime,7);
+                if(p.bonus>0){
+                    Rect pink=filled;
+                    pink.left=std::max(meter.left,filled.right-462*p.bonus/p.capacity());
+                    fill(pink,skills[Donate].color,0);
+                }
                 text(meter,label,15,ink,800,center);
                 target->PopAxisAlignedClip();
             }
@@ -1501,14 +1733,15 @@ struct Rush:Window{
     void game(float clock){
         bool guest=lan.mode==Lan::Guest;
         auto c=cfg();
-        Frame f=guest?guestFrame:match.view();
+        Frame f=guest?visualFrame:match.view();
         int phase=guest?lan.snap.phase:match.phase;
         float timer=guest?lan.snap.timer:match.timer;
         int scorer=guest?lan.snap.scorer:match.scorer;
         float punch=reduced?0:std::max(hit,0.f)*std::sin(91*clock)*5;
         float intro=phase==Serve && !reduced?clamp((timer-.65f)*1.1f,0.f,1.f):0;
-        a.camera(680+punch,384,1.06f-.1f*intro,.92f-.18f*intro,-intro*.09f,.000185f,court());
+        a.camera(680+punch,384,(1.06f-.1f*intro)*W/f.width(),.92f-.18f*intro,-intro*.09f,.000185f,court());
         // Khách LAN thấy ngay vị trí chuột. Chủ phòng vẫn tính va chạm và điểm.
+
         if(guest && !spectator() && moved && !f.side[1].blink && (phase==Live || phase==Serve)){
             V from=f.side[1].p,to=Match::padBound(f,lan.target,1,f.edge(c.map()),phase==Serve);
             float fraction=phase==Serve?1.f:Match::firstTouch(f,from,to,0,f.side[1].ignoreMask(),1).time;
@@ -1548,7 +1781,7 @@ struct Rush:Window{
             txt(488,371,384,65,phase==Serve?to_wstring(int(std::ceil(timer*1.9f))):L"GHI BÀN!",39,lime,900,center);
         }
         if(phase==Replay){
-            if(!spectator())btn(Skip,508,119,344,43,L"Phát lại    /    Space để bỏ qua",true,16);
+            if(!spectator())btn(Skip,508,119,344,43,L"Phát lại    /    "+keyText(Deflect)+L" để bỏ qua",true,16);
             else txt(568,111,224,53,L"PHÁT LẠI",21,lime,850,center);
         }
         if(paused){
@@ -1560,17 +1793,17 @@ struct Rush:Window{
             txt(x+12,174,458,37,wstring(rules[c.mode])+L"   ·   "+to_wstring(c.limit())+
                 (c.mode==5?L" mạng":L" bàn")+L"   ·   "+tempos[c.tempo],16,gray,650,center);
             txt(x+16,232,450,54,solo?L"Tạm dừng":L"Trận LAN vẫn tiếp diễn",30,white,750,center);
-            txt(x+16,285,450,26,overview?L"Kéo minimap để đổi vị trí":L"Nhấn N để hiện minimap",17,gray,550,center);
+            txt(x+16,285,450,26,overview?L"Kéo minimap để đổi vị trí":L"Nhấn "+keyText(Radar)+L" để hiện minimap",17,gray,550,center);
             btn(Resume,x+35,327,413,61,L"Tiếp tục",true);
             btn(Mute,x+35,405,413,61,audio.muted?L"Bật âm thanh":L"Tắt âm thanh");
             btn(ExitGame,x+35,483,413,61,L"Rời trận");
-            wstring note=overview?L"[N]  Ẩn minimap":L"[N]  Hiện minimap";
-            if(!guest)note+=match.replay?L"      [R]  Tắt phát lại":L"      [R]  Bật phát lại";
+            wstring note=L"["+keyText(Radar)+(overview?L"]  Ẩn minimap":L"]  Hiện minimap");
+            if(!guest)note+=L"      ["+keyText(Playback)+(match.replay?L"]  Tắt phát lại":L"]  Bật phát lại");
             txt(x+16,550,450,44,note,16,lime,700,center);
             txt(x+12,600,458,36,L"Rally ×"+to_wstring(f.rally)+L"    ·    Sân kế   "+arenas[c.next()],17,white,650,center);
             if(c.powers() && !spectator()){
                 auto g=gear(me());
-                txt(x+12,634,458,34,L"Q    "+wstring(names[g.skill[0]])+L"         E    "+names[g.skill[1]],16,gray,700,center);
+                txt(x+12,634,458,34,keyText(0)+L"    "+wstring(names[g.skill[0]])+L"         "+keyText(1)+L"    "+names[g.skill[1]],16,gray,700,center);
             }
         }
         if(overview)minimap(f,c.map());
@@ -1597,6 +1830,30 @@ struct Rush:Window{
             btn(Again,591,639,545,72,solo?L"Trận tiếp theo":r?L"Đang chờ đối thủ   /   Hủy":L"Đấu lại",!r,22);
         }
     }
+    void networkHud(){
+        if(lan.stalled()){
+            fill(box(403,301,554,112),base,16,.96f);
+            txt(410,312,540,45,L"Đang nối lại trận LAN",24,gold,800,center);
+            int leftSec=std::max(0,int(roomGraceMs)-int(lan.silence())+999)/1000;
+            txt(410,357,540,38,L"Giữ phòng thêm "+to_wstring(leftSec)+L" giây",18,white,650,center);
+        }
+        if(!netPanel)return;
+        const auto& n=lan.stats;
+        float y=page==Play?97.f:132.f;
+        fill(box(222,y,916,38),base,10,.96f);
+        auto ms=[](unsigned v){return to_wstring(v)+L" ms";};
+        wstring data[]={
+            lan.mode==Lan::Host?L"HOST":spectator()?L"XEM":L"KHÁCH",
+            L"Ping "+(n.measured?ms(n.rtt):L"—"),
+            L"Jitter "+ms(unsigned(std::round(n.jitter))),
+            L"Hụt ~"+to_wstring(int(std::round(n.loss)))+L"%",
+            to_wstring(n.rate)+L" gói/s",
+            to_wstring(n.tps)+L" TPS",
+            L"Chờ "+ms(lan.silence()),
+            L"Loại "+to_wstring(n.invalid)};
+        for(int i=0;i<8;++i)
+            txt(224+114*i,y,114,38,data[i],15,!i?cyan:(i==3 && n.loss>1)||(i==6 && lan.stalled())?gold:white,650,center);
+    }
     void draw()override{
         target->SetTransform(Art::Mat::Translation(width/2-680,height/2-400)*Art::Mat::Scale(scale,scale));
         a.set(target);buttons.clear();float clock=reduced?0:t;
@@ -1622,23 +1879,61 @@ struct Rush:Window{
         case Score:result();break;
         case Help:guide();break;
         case Options:options();break;
+        case Bindings:bindings();break;
         case Locker:locker(clock);break;
         case Skills:skillPanel();break;
         }
+        if(!solo && (page==Play || page==Waiting))networkHud();
         if(lan.mismatch()){
             float y=page==Play?92.f:4.f;
             fill(box(938,y,359,35),0x382710,9,.97f);
             txt(938,y,359,35,L"Chủ phòng dùng bản game khác bạn",16,0xffd184,750,center);
         }
-        if(toast>0){
+        if(toast>0 && page!=Bindings){
             fill(box(358,616,644,57),0x0a1020,14,.96f);
             txt(358,616,644,57,msg,18,lime,700,center);
         }
         if(showFps)txt(6,3,72,34,to_wstring(fps)+L" FPS",14,lime,700);
     }
     void key(int k){
+        k=normalized(k);
+        if(page==Bindings && binding>=0){
+            if(k==VK_ESCAPE){binding=-1;toast=0;return;}
+            if(!allowed(k)){notice(L"Phím này chưa hỗ trợ. Nhấn Esc để hủy.");return;}
+            auto found=std::find(keys.begin(),keys.end(),k);
+            int slot=binding,other=int(found-keys.begin());
+            if(found!=keys.end())*found=keys[slot];
+            keys[slot]=k;binding=-1;focus=BindKey+slot;
+            wstring result=wstring(titles[slot])+L"  →  "+keyText(slot);
+            if(other<KeyCount && other!=slot)result+=L"     ·     "+wstring(titles[other])+L"  →  "+keyText(other);
+            notice(result);saveKeys();return;
+        }
         if(k==VK_ESCAPE){if(edit)edit=0;else action(Back);return;}
-        if(k==VK_F11 && hwnd){toggleFullscreen();return;}
+        if(page==Options || page==Bindings){
+            if(k==VK_TAB && !buttons.empty()){
+                int n=int(buttons.size()),i=0;
+                while(i<n && buttons[i].op!=focus)++i;
+                focus=buttons[(i==n?(shiftDown?n-1:0):(i+n+(shiftDown?-1:1))%n)].op;return;
+            }
+            if(k==VK_LEFT || k==VK_RIGHT){
+                int d=k==VK_RIGHT?1:-1;
+                if(focus==GameTab || focus==MediaTab || focus==OpenKeys || !focus){
+                    int tab=page==Bindings?2:settingsTab==MediaTab?1:0;
+                    constexpr int ids[]={GameTab,MediaTab,OpenKeys};
+                    action(ids[(tab+d+3)%3]);
+                }else if(page==Options && (focus==GuideLength || focus==Cap || focus==MapPos || focus==Sfx))action(focus,d);
+                else if(page==Bindings && focus>=BindKey && focus<BindKey+int(KeyCount))
+                    focus=BindKey+(focus-BindKey+6)%12;
+                return;
+            }
+            if((k==VK_RETURN || k==VK_SPACE) && focus){action(focus);return;}
+        }
+        if(!edit && (page==Play || page==Waiting) && k==keys[Network]){
+            if(solo)notice(L"Đấu với máy · Không có kết nối LAN");
+            else netPanel=!netPanel;
+            return;
+        }
+        if(page==Play && k==keys[ScreenKey] && hwnd){toggleFullscreen();return;}
         if(edit){
             if(k==VK_RETURN)edit=0;
             if(k==VK_BACK && !field(edit).empty())field(edit).pop_back();
@@ -1668,20 +1963,19 @@ struct Rush:Window{
                 action(focus && focus!=Strength?focus:ApplyBot);return;
             }
         }
+        if(gridOpen() && (k==VK_PRIOR || k==VK_NEXT || k==VK_HOME || k==VK_END)){
+            scrollGrid(k==VK_HOME?0:k==VK_END?lastGridRow():gridFirst+(k==VK_NEXT?1:-1));return;
+        }
         if(page==Skills){
             int j=previewSkill;
             if(k==VK_LEFT || k==VK_RIGHT || k==VK_UP || k==VK_DOWN){
-                int count=j>=8?2:4;
-                int row=j/4,col=j%4;
-                if(k==VK_LEFT || k==VK_RIGHT)col=(col+count+(k==VK_LEFT?-1:1))%count;
-                else{
-                    int pos=col+(row==2);
-                    row=(row+3+(k==VK_DOWN?1:-1))%3;
-                    col=row==2?clamp(pos-1,0,1):pos;
-                }
-                previewSkill=row*4+col;focus=Card+previewSkill;previewStart=t;return;
+                int dir=k==VK_LEFT?-1:k==VK_RIGHT?1:k==VK_UP?-4:4;
+                if(k==VK_UP && j<4)previewSkill=j+4*((skillCount-1-j)/4);
+                else if(k==VK_DOWN && j+4>=skillCount)previewSkill=j%4;
+                else previewSkill=(j+skillCount+dir)%skillCount;
+                reveal(previewSkill);focus=Card+previewSkill;previewStart=t;return;
             }
-            if(k=='Q' || k=='E'){action(k=='Q'?PowerQ:PowerE);return;}
+            if(k==keys[0] || k==keys[1]){action(k==keys[0]?PowerQ:PowerE);return;}
             if(k==VK_RETURN || k==VK_SPACE){
                 action(focus==Back || focus==PowerQ || focus==PowerE?focus:Card+j);return;
             }
@@ -1697,13 +1991,13 @@ struct Rush:Window{
             }
         }
         if(page==DraftRoom){
-            if(lan.snap.draft.complete() && (k=='Q' || k=='E')){draftAction(SwapDraft);return;}
+            if(lan.snap.draft.complete() && (k==keys[0] || k==keys[1])){draftAction(SwapDraft);return;}
             if(myTurn() && (k==VK_LEFT || k==VK_RIGHT || k==VK_UP || k==VK_DOWN)){
                 int j=focus>=DraftCard?focus-DraftCard:0;
-                int dir=k==VK_LEFT?-1:k==VK_RIGHT?1:5;
+                int dir=k==VK_LEFT?-1:k==VK_RIGHT?1:k==VK_UP?-6:6;
                 j=(j+dir+skillCount)%skillCount;
                 while(lan.snap.draft.find(j)>=0)j=(j+(dir<0?-1:1)+skillCount)%skillCount;
-                focus=DraftCard+j;return;
+                reveal(j);focus=DraftCard+j;return;
             }
             if((k==VK_RETURN || k==VK_SPACE) && focus!=Back){
                 if(focus>=DraftCard && chosen!=focus-DraftCard)draftAction(focus);
@@ -1711,8 +2005,10 @@ struct Rush:Window{
                 return;
             }
         }
-        if(page==Waiting && (k=='Q' || k=='E')){action(k=='Q'?PowerQ:PowerE);return;}
-        if(k=='M'){action(Mute);return;}
+        if(page==Waiting && (k==keys[0] || k==keys[1])){action(k==keys[0]?PowerQ:PowerE);return;}
+        if(page!=Play && k==VK_F11 && hwnd){toggleFullscreen();return;}
+        if(k==keys[SoundKey] && (page==Play || page==Waiting)){action(Mute);return;}
+        if(k=='M' && page!=Play && page!=Waiting){action(Mute);return;}
         if(k==VK_TAB && !buttons.empty()){
             int i=-1;
             for(int j=0;j<int(buttons.size());++j)if(buttons[j].op==focus){i=j;break;}
@@ -1729,18 +2025,18 @@ struct Rush:Window{
             if(k==VK_RETURN)action(Go);
             if(k==VK_LEFT || k==VK_RIGHT)action(Arena,k==VK_RIGHT?1:-1);
         }else if(page==Play){
-            if(k==VK_F7)action(GuideLength);
-            if(k==VK_F6){action(Cap);prefs.save(L"Rate",rate);notice(to_wstring(rates[rate])+L" FPS");}
-            int adjust=(k==VK_ADD||k==VK_OEM_PLUS)-(k==VK_SUBTRACT||k==VK_OEM_MINUS);
+            if(k==keys[Guide])action(GuideLength);
+            if(k==keys[FrameCap]){action(Cap);prefs.save(L"Rate",rate);notice(L"FPS   ·   "+rateLabel());}
+            int adjust=(k==keys[More])-(k==keys[Less]);
             if(adjust && hidden && !spectator()){
                 int& gain=padMouse.motion.percent;
                 gain=clamp(gain+5*adjust,5,300);prefs.save(L"MouseGain",gain);
                 notice(L"Độ nhạy vợt   ·   "+to_wstring(gain)+L"%");
             }
-            if(k=='N')action(MapToggle);
-            if(k=='R')action(ReplayToggle);
-            if(k=='Q' || k=='E')cast(k=='E');
-            if(k==VK_SPACE && !paused){
+            if(k==keys[Radar])action(MapToggle);
+            if(k==keys[Playback])action(ReplayToggle);
+            if(k==keys[0] || k==keys[1])cast(k==keys[1]);
+            if(k==keys[Deflect] && !paused && !lan.stalled()){
                 if((me()?lan.snap.phase:match.phase)==Live)parryInput();else action(Skip);
             }
         }else if(page==Waiting && k==VK_RETURN)action(Ready);
@@ -1767,12 +2063,20 @@ struct Rush:Window{
                 if(edit!=Ip || (w>='0' && w<='9') || w=='.')field(edit)+=wchar_t(w);
             }
             return 0;
+        case WM_SYSKEYDOWN:
+            if(w!=VK_F10 || (l&(1LL<<29)))break;
+            [[fallthrough]];
         case WM_KEYDOWN:
             if(w==VK_SHIFT)shiftDown=true;
             if(!(l&(1LL<<30)))key(int(w));
             return 0;
         case WM_KEYUP:if(w==VK_SHIFT)shiftDown=false;break;
         case WM_MOUSEWHEEL:
+            if(gridOpen()){
+                gridWheel+=GET_WHEEL_DELTA_WPARAM(w);
+                scrollGrid(gridFirst-gridWheel/WHEEL_DELTA);
+                gridWheel%=WHEEL_DELTA;return 0;
+            }
             if(page==Changelog){
                 wheelDelta+=GET_WHEEL_DELTA_WPARAM(w);
                 chapter=clamp(chapter-wheelDelta/WHEEL_DELTA,0,changeCount-1);
@@ -1781,6 +2085,7 @@ struct Rush:Window{
             break;
         case WM_MOUSEMOVE:
             focus=0;
+            if(gridDrag){dragGrid();return 0;}
             if(dragLevel){dragStrength();return 0;}
             if(page==Skills){
                 int n=hover();
@@ -1798,6 +2103,18 @@ struct Rush:Window{
             }
             return 0;
         case WM_LBUTTONDOWN:
+            if(gridOpen() && (inside(gridArea(),mouse()) || inside(gridBar(),mouse()))){
+                gridDrag=true;gridTrack=inside(gridBar(),mouse());
+                grabGridY=mouse().y;grabRow=gridFirst;focus=0;pressed=gridTrack?0:hover();
+                if(gridTrack){
+                    auto r=gridBar();
+                    float pos=(grabGridY-r.top)*(lastGridRow()+visibleRows())/(r.bottom-r.top);
+                    if(pos<gridFirst || pos>gridFirst+visibleRows()){
+                        scrollGrid(gridFirst+(pos<gridFirst?-1:1));grabRow=gridFirst;
+                    }
+                }
+                SetCapture(hwnd);return 0;
+            }
             if(page==Opponents && hover()==Strength && !pick.roll){
                 focus=Strength;dragLevel=true;SetCapture(hwnd);dragStrength();return 0;
             }
@@ -1808,13 +2125,19 @@ struct Rush:Window{
             }
             pressed=hover();focus=0;edit=0;return 0;
         case WM_LBUTTONUP:{
+            if(gridDrag){
+                int op=pressed;pressed=0;gridDrag=false;
+                if(GetCapture()==hwnd)ReleaseCapture();
+                if(op && op==hover() && std::abs(mouse().y-grabGridY)<9)action(op);
+                return 0;
+            }
             if(dragLevel){dragStrength();dragLevel=false;ReleaseCapture();return 0;}
             if(dragMap){endDrag();return 0;}
             int n=pressed;pressed=0;if(n && n==hover())action(n);return 0;
         }
         case WM_RBUTTONUP:{int n=hover();if((n>=Arena && n<=Burst) || (n>=LobbyMap && n<=LobbyTempo) || n==Sfx || n==Cap || n==MapPos || n==GuideLength)action(n,-1);return 0;}
-        case WM_CAPTURECHANGED:dragLevel=false;endDrag();break;
-        case WM_KILLFOCUS:padMouse.release(hwnd,false);if(dragLevel){dragLevel=false;ReleaseCapture();}shiftDown=false;endDrag();pressed=0;if(page==Play && solo && !testing)paused=true;break;
+        case WM_CAPTURECHANGED:gridDrag=false;dragLevel=false;endDrag();break;
+        case WM_KILLFOCUS:if(gridDrag){gridDrag=false;ReleaseCapture();}padMouse.release(hwnd,false);if(dragLevel){dragLevel=false;ReleaseCapture();}shiftDown=false;endDrag();pressed=0;if(page==Play && solo && !testing)paused=true;break;
         case WM_SETCURSOR:
             if(page==Play && paused && overview && (dragMap || inside(mapArea(),mouse()))){SetCursor(LoadCursorW(nullptr,IDC_SIZEALL));return TRUE;}
             break;
@@ -1833,7 +2156,7 @@ struct Rush:Window{
         kit.passive=clamp(prefs.read(L"Passive",Spammer),0,int(passiveCount)-1);
         kit.skin=prefs.read(L"Skin");kit.trail=prefs.read(L"Trail");kit.burst=prefs.read(L"Burst");
         if(!safe(kit) || kit.skill[0]==kit.skill[1]){kit={};kit.passive=Spammer;}
-        rate=clamp(prefs.read(L"Rate",3),0,5);showFps=prefs.read(L"FPS");reduced=prefs.read(L"Reduced");
+        rate=clamp(prefs.read(L"Rate",3),0,rateCount-1);showFps=prefs.read(L"FPS");reduced=prefs.read(L"Reduced");
         audio.muted=prefs.read(L"Mute") || args.find(L"--mute")!=wstring::npos;
         audio.volume=clamp(prefs.read(L"Volume",60),10,100);audio.music=prefs.read(L"Music",1);
         setup.first=clamp(prefs.read(L"First"),0,9);setup.goals=clamp(prefs.read(L"Goals",1),0,3);
@@ -1875,8 +2198,8 @@ struct Rush:Window{
             if(!IsIconic(hwnd)){render();++frames;}
             double span=std::chrono::duration<double>(now-sample).count();
             if(span>.85){fps=int(frames/span+.5);sample=now;frames=0;}
-            int hz=page==Play && (!solo || !paused)?rates[rate]:IsIconic(hwnd)?15:60;
-            next=std::max(Clock::now(),next+std::chrono::nanoseconds(1000000000/hz));
+            int hz=renderLimit(IsIconic(hwnd));
+            next=hz?std::max(Clock::now(),next+std::chrono::nanoseconds(1000000000/hz)):Clock::now();
         }
         padMouse.release(hwnd,true);
         if(timer)CloseHandle(timer);

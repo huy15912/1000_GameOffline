@@ -1,5 +1,6 @@
 #pragma once
 #include "identity.hpp"
+#include "engine.hpp"
 
 namespace rush {
 // Mỗi mục vừa một trang. Ghi rõ nguồn phiên bản cho hai đợt phát hành cùng PixelDeck.
@@ -8,9 +9,48 @@ struct ChangePage {
     int version;
     const wchar_t *tab,*title;
     ChangeItem items[4];
+    int botIcon=-1;
 };
 inline constexpr ChangePage changes[]={
-    {20600,L"Điểm mới",L"Điều khiển vợt và đường bay",{
+    {20700,L"Điểm mới",L"8 kỹ năng chủ động mới",{
+        {L"All In và Reset",L"Đốt hết nộ để đánh với lực 200–300% cho đến khi đĩa nảy tường hoặc bị trả.",
+         L"Reset đưa đĩa gần nhất về tốc độ giao bóng. Hồi 3 giây."},
+        {L"Donate và Gamble",L"Donate chuyển nộ và một phần trần nộ của đối thủ trong 2 ván.",
+         L"Gamble cược 25 nộ. Có 50% nhận 60 nộ, 50% mất thêm 15."},
+        {L"Gravity, Mine và Silence",L"Đặt vùng hút hoặc tối đa 3 mìn để đổi đường bay của đĩa.",
+         L"Silence khóa kỹ năng chủ động của đối thủ trong 1,5 giây. Hồi 3 giây."},
+        {L"Expansion",L"Mỗi bên có thể mở rộng sân 50% trong 5 ván. Bấm lại để hủy.",
+         L"Đấu LAN cần cùng phiên bản. Vật lý vẫn chạy 240 TPS."}
+    }},
+    {20602,L"2.6.2",L"Duel LAN và cài đặt mới",{
+        {L"Đường bay ổn định hơn",
+         L"Khi dữ liệu đến không đều, máy khách đệm hình đĩa và dự đoán đường bay.",
+         L"Đĩa càng gần vợt của bạn, thời gian đệm càng ngắn."},
+        {L"Giảm giật khi gói về dồn",
+         L"Máy khách dùng trạng thái mới nhất và điều chỉnh dần vị trí đĩa.",
+         L"Các hiệu ứng đánh đĩa và kỹ năng trong cùng đợt vẫn được xử lý."},
+        {L"Ưu tiên cú đánh",
+         L"Máy khách gửi thao tác thường mỗi 8 ms và gửi sớm khi vung vợt gần đĩa.",
+         L"Lệnh dùng kỹ năng cũng được ưu tiên gửi ngay."},
+        {L"Gán phím tắt và mở giới hạn FPS",
+         L"Đổi phím ở tab Gán phím tắt. F8 bật bảng mạng, mặc định ẩn khi vào trận.",
+         L"Nhấn F6 để chọn FPS không giới hạn. Vật lý vẫn chạy 240 TPS."}
+    }},
+    {20601,L"2.6.1",L"Kết nối LAN và phím tắt",{
+        {L"Giữ trận khi Wi-Fi gián đoạn",
+         L"Khi mất tín hiệu 0,8 giây, chủ phòng tạm ngừng trận và chờ tín hiệu trở lại.",
+         L"Game giữ chỗ tối đa 15 giây tính từ lần liên lạc gần nhất."},
+        {L"F8 mở bảng mạng trong Duel",
+         L"Xem ping, độ dao động, ước tính mất gói, số gói mỗi giây và nhịp mô phỏng.",
+         L"Chờ là thời gian chưa nhận xác nhận. Loại đếm các trạng thái không hợp lệ."},
+        {L"Đánh đĩa bên khách",
+         L"Game gửi thao tác sớm khi vung vợt gần đĩa và làm mượt sai lệch nhỏ sau cú đánh.",
+         L"Chủ phòng vẫn quyết định va chạm và tỉ số."},
+        {L"Chọn phím theo tay",
+         L"Vào Cài đặt → Gán phím tắt để đổi 12 thao tác. Phím trùng sẽ đổi chỗ.",
+         L"Nhấn Esc để hủy gán phím. Chuột trái vẫn có thể dùng Parry."}
+    }},
+    {20600,L"Vợt và đường bay",L"Điều khiển vợt và đường bay",{
         {L"Ẩn chuột mặc định",
          L"Rê để lái vợt, nhấn − hoặc + để chỉnh độ nhạy. Esc trả lại con trỏ.",
          L"Thích cách cũ? Chọn Cài đặt → Chế độ chuột → Hiện chuột."},
@@ -37,7 +77,7 @@ inline constexpr ChangePage changes[]={
         {L"Gọn hơn ở mép sân",
          L"Q/E và thanh nộ vẫn ở giữa. Bên trái là tên sân, bên phải là tốc độ đĩa.",
          L"Nhấn Esc để xem chuỗi đánh trả và sân kế tiếp. Mở Changelog bằng F3."}
-    }},
+    },reaper},
     {20400,L"Đấu với máy",L"Tự chọn đối thủ và độ khó",{
         {L"Tám đối thủ với tám lối đánh",
          L"Reaper áp sát và nối Flash với Dash. Maestro thích giữ đĩa bằng Magnet,",
@@ -51,7 +91,7 @@ inline constexpr ChangePage changes[]={
         {L"Mỗi trận một kèo",
          L"Bạn có thể bốc ngẫu nhiên bot, độ khó hoặc cả hai khi vào trận.",
          L"Bot đổi cặp kỹ năng giữa các trận và chọn chiêu theo lối đánh khi cấm/chọn."}
-    }},
+    },maestro},
     {20400,L"Duel và cấm chọn",L"Cùng chơi bên trái, cùng chọn luật",{
         {L"Góc nhìn riêng của khách",
          L"Cả hai người chơi đều giữ gôn trái và tấn công sang phải.",

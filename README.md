@@ -1,4 +1,4 @@
-# PixelDeck 2.6.0
+# PixelDeck 2.7.0
 
 Thư viện 5 game chơi đơn offline cho Windows 10/11 x64. [Puck Rush](docs/rush/PUCK_RUSH.md) còn hỗ trợ đấu qua mạng LAN.
 
@@ -8,7 +8,9 @@ Thư viện 5 game chơi đơn offline cho Windows 10/11 x64. [Puck Rush](docs/r
 2. Giữ thư mục `games` bên cạnh `PixelDeck.exe`. Mở `PixelDeck.exe`.
 3. Chọn game rồi nhấn **Chơi ngay** hoặc **Enter**. Khi thoát game, thư viện hiện lại.
 
-**Puck Rush 2.6.0** mặc định ẩn chuột khi thi đấu. Trong sảnh, nhấn **F2** để đổi chế độ chuột, **F3** để xem nhật ký. Trong trận, nhấn **Esc** để thả con trỏ, **− / +** để chỉnh độ nhạy và **F7** để chọn độ dài mũi tên.
+**Puck Rush 2.7.0** có 18 kỹ năng chủ động. Cuộn hoặc kéo dọc để xem thêm trong bảng trang bị và cấm/chọn. Nhấn **F8** trong Duel để xem thông số mạng. Cả phòng cần cập nhật cùng bản.
+
+Game mặc định ẩn chuột khi thi đấu. Trong sảnh, nhấn **F2** để đổi chế độ chuột, **F3** để xem nhật ký. Trong trận, nhấn **Esc** để thả con trỏ, **− / +** để chỉnh độ nhạy và **F7** để chọn độ dài mũi tên.
 
 Nếu chỉ tải Puck Rush, giải nén rồi chạy `Puck Rush.exe`. Nhấn **F3** tại sảnh để xem nhật ký cập nhật. Khi đấu LAN, hãy dùng cùng mạng nội bộ và cùng tệp EXE để vào phòng Fair Play. Hai gói tải ở trên chứa cùng bản Puck Rush.
 
